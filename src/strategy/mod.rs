@@ -7,7 +7,7 @@ pub use parallel::Parallel;
 pub use repeat::Repeat;
 pub use sequential::Sequential;
 
-use crate::executor::Options;
+use crate::options::Options;
 use crate::process::{self, Termination};
 use crate::progress::Progress;
 use crate::routine::Routine;

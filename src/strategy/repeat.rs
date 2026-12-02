@@ -1,7 +1,7 @@
 //! Running the same list of routines more than once.
 
 use super::{run_list, Report, Strategy};
-use crate::executor::Options;
+use crate::options::Options;
 use crate::process::Termination;
 use crate::progress::Progress;
 use crate::routine::Routine;

@@ -7,6 +7,7 @@
 
 pub mod cli;
 pub mod executor;
+pub mod options;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "process.rs"]
 pub mod process;

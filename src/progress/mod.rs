@@ -10,7 +10,7 @@ mod dumb;
 mod fancy;
 mod output;
 
-use crate::executor::Options;
+use crate::options::Options;
 pub(crate) use color::Colored;
 pub(crate) use output::Tail;
 use std::io::{self, Write};

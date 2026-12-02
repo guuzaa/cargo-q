@@ -1,70 +1,9 @@
+use crate::options::Options;
 use crate::process::Termination;
 use crate::progress;
 use crate::routine::Routine;
 use crate::strategy::{Parallel, Repeat, Sequential, Strategy};
 use std::io::{self, Write};
-
-/// How a list of routines should be run.
-///
-/// Grouped into one value so that adding a knob does not add another `bool`
-/// to every layer between the CLI and a strategy.
-#[derive(Debug, Clone, Copy)]
-pub struct Options {
-    /// Let commands inherit this process's stdio instead of capturing it.
-    ///
-    /// Ignored when `parallel` is set: the TTY cannot be shared, so the run
-    /// stays quiet.
-    pub verbose: bool,
-    /// Run all commands at once instead of one after another.
-    pub parallel: bool,
-    /// Keep running the remaining commands after one fails.
-    pub keep_going: bool,
-    /// Print the commands that would run, and run nothing.
-    pub dry_run: bool,
-    /// Allow the overprinting "fancy" console, and the colored captured
-    /// output that goes with it, on a terminal.
-    pub fancy: bool,
-    /// Run the whole list of commands this many times.
-    ///
-    /// One means a single pass, which is what every run does without
-    /// `--repeat`. The rounds run one after another, so this cannot be
-    /// combined with `parallel`: the executor rejects that, and so does the
-    /// command line. The count is a `u32`, which is more rounds than any
-    /// run sits through.
-    pub repeat: u32,
-}
-
-impl Default for Options {
-    fn default() -> Self {
-        Self {
-            verbose: false,
-            parallel: false,
-            keep_going: false,
-            dry_run: false,
-            fancy: true,
-            repeat: 1,
-        }
-    }
-}
-
-impl Options {
-    /// Parallel commands cannot each inherit the TTY, so `--verbose` is
-    /// dropped and the run stays quiet.
-    fn supported(self) -> Self {
-        if self.verbose && self.parallel {
-            eprintln!(
-                "warning: -v/--verbose is not supported with -p/--parallel; running quietly\n\
-                 help: use -v/--verbose only to watch each command's output"
-            );
-            Self {
-                verbose: false,
-                ..self
-            }
-        } else {
-            self
-        }
-    }
-}
 
 pub(crate) struct Executor {
     routines: Vec<Routine>,

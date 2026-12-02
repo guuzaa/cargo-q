@@ -1,5 +1,5 @@
 use super::{num_cpus, run_one, Report, Strategy};
-use crate::executor::Options;
+use crate::options::Options;
 use crate::process::{self, Termination};
 use crate::progress::Progress;
 use crate::routine::Routine;

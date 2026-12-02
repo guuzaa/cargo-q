@@ -8,7 +8,8 @@ mod help;
 mod tests;
 
 use self::help::{print_help, print_version, Help};
-use crate::executor::{plan, Executor, Options};
+use crate::executor::{plan, Executor};
+use crate::options::Options;
 use crate::process::{self, Termination};
 use crate::routine::Routine;
 use crate::subcommand::Subcommands;
