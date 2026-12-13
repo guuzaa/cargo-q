@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.8.0] - 2026-12-13
 ### Added
 - Inside a grouped command, single and double quotes preserve whitespace and empty arguments. An unclosed inner quote rejects the list before execution.
 - Import `Cli`, `Outcome`, `Help`, `Options`, `Routine`, `Subcommands` and `USAGE_EXIT_CODE` directly from `cargo_q`, along with `Termination` on native targets. Existing module paths remain available. `Cli::try_parse_from` also accepts string slices.
