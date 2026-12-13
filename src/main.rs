@@ -1,11 +1,11 @@
 #[cfg(not(target_arch = "wasm32"))]
-use cargo_q::process::Termination;
+use cargo_q::Termination;
 #[cfg(not(target_arch = "wasm32"))]
 use std::process::ExitCode;
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> ExitCode {
-    use cargo_q::cli::Cli;
+    use cargo_q::Cli;
     use std::io::ErrorKind;
 
     match Cli::parse().run() {

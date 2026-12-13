@@ -70,6 +70,10 @@ Arguments:
 
           "test --features f1", build --features=f1, "build --features test"
 
+          Quote values with spaces inside a grouped command, or attach a value with `=`:
+
+          'run -- "hello world" ""', build --manifest-path="my project/Cargo.toml"
+
 Options:
   -v, --verbose
           Show each command's output as it runs

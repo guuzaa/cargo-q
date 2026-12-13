@@ -28,6 +28,13 @@ describe('the shell', () => {
     expect(text.indexOf('1 command(s), in parallel:')).toBeGreaterThan(text.indexOf('warning:'));
   });
 
+  it('shows the boundaries of quoted arguments', async () => {
+    vi.useFakeTimers();
+    const page = makePage();
+    await type(page, `cargo q 'run -- "hello world" ""' check`);
+    expect(commands(page)).toEqual(['cargo run -- "hello world" ""', 'cargo check']);
+  });
+
   it('shows what cargo-q makes of the line', async () => {
     vi.useFakeTimers();
     const page = makePage();

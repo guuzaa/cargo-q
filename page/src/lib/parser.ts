@@ -9,6 +9,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { tokenize } from '../scripts/tokens';
 import { fromBytes, type Parser } from '../scripts/wasm';
 
 let loading: Promise<Parser> | undefined;
@@ -32,7 +33,7 @@ export function buildParser(): Promise<Parser> {
 /** What `cargo q -n …` would print for a line, or the error it would give. */
 export async function dryRun(line: string): Promise<string[]> {
   const parser = await buildParser();
-  const inspection = parser.inspect(line.split(/\s+/).filter(Boolean));
+  const inspection = parser.inspect(tokenize(line).tokens.map((token) => token.text));
   const text = [inspection.warning, inspection.plan ?? inspection.error].filter(Boolean).join('\n');
   return text.split('\n').filter(Boolean).slice(0, 4);
 }

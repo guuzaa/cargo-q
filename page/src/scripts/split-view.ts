@@ -8,6 +8,7 @@
 
 import type { Analysis } from './analyze';
 import type { TaskState } from './simulate';
+import { quote } from './tokens';
 import type { Inspection } from './wasm';
 
 interface Item {
@@ -157,7 +158,7 @@ export class SplitView {
           html: parallel ? '∥' : '→',
         });
       }
-      const args = command.args.length ? ` <span class="pill-args">${escape(command.args.join(' '))}</span>` : '';
+      const args = command.args.length ? ` <span class="pill-args">${escape(command.args.map(quote).join(' '))}</span>` : '';
       items.push({
         key: `c:${index}:${command.name}:${command.args.join('\u0000')}`,
         className: 'pill pill-command',

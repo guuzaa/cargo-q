@@ -196,6 +196,31 @@ fn dry_run_prints_the_plan_without_running_anything() {
     assert!(stdout.contains("cargo version"), "{stdout}");
 }
 
+#[test]
+fn dry_run_shows_spaces_and_empty_arguments() {
+    let output = cargo_q_output(&[
+        "-n",
+        r#"run -- "hello world" ''"#,
+        "check",
+        "--manifest-path=my project/Cargo.toml",
+    ]);
+    assert!(output.status.success(), "{output:?}");
+    let plan = String::from_utf8(output.stdout).unwrap();
+    assert!(plan.contains(r#"cargo run -- "hello world" """#), "{plan}");
+    assert!(
+        plan.contains(r#"cargo check "--manifest-path=my project/Cargo.toml""#),
+        "{plan}"
+    );
+}
+
+#[test]
+fn malformed_group_is_reported_before_any_plan() {
+    let output = cargo_q_output(&["-n", "check", "run -- 'hello world"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unclosed"));
+}
+
 /// The parser cannot always tell an argument from a subcommand name, so a dry
 /// run is how to see that `--features test` grew a second command.
 #[test]

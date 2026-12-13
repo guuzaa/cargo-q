@@ -1,9 +1,6 @@
 //! Convert native parser results to the terminal's JSON format.
 
-use cargo_q::cli::{Cli, Outcome, USAGE_EXIT_CODE};
-use cargo_q::options::Options;
-use cargo_q::routine::Routine;
-use cargo_q::subcommand::Subcommands;
+use cargo_q::{Cli, Options, Outcome, Routine, Subcommands, USAGE_EXIT_CODE};
 use std::ffi::OsString;
 
 #[derive(Default)]

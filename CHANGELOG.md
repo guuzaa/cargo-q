@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 ### Added
+- Inside a grouped command, single and double quotes preserve whitespace and empty arguments. An unclosed inner quote rejects the list before execution.
+- Import `Cli`, `Outcome`, `Help`, `Options`, `Routine`, `Subcommands` and `USAGE_EXIT_CODE` directly from `cargo_q`, along with `Termination` on native targets. Existing module paths remain available. `Cli::try_parse_from` also accepts string slices.
 - The library builds for `wasm32-unknown-unknown` now. A browser has no processes to spawn and no signals to catch, so the wasm32 build parses a command line and says what it means, but cannot run it.
 - `Cli::try_parse_from` parses a full argument list without printing or exiting. It returns an `Outcome` or the CLI diagnostic. Use `Cli::routines_with` to split commands, `Cli::given_options` for the flags in order, and `Cli::options` for their values.
 - `Options::supported` returns the effective options and any warning. `cargo_q::plan` formats the dry-run output.
@@ -10,10 +12,12 @@
 - `cargo_q::VERSION` is the version of cargo-q the crate was built from.
 
 ### Fixed
+- Dry runs and the playground show argument boundaries for empty values and values with spaces. Unknown-command hints keep earlier commands grouped and avoid suggesting `--=value`.
 - The landing page displays the same warning as the CLI when combining verbose and parallel mode, including during a dry run.
 - The original `cargo_q::executor::Options` import works alongside `cargo_q::options::Options` on native targets.
 
 ### Changed
+- An argv token starting with a flag and `=` now keeps all of its value, including spaces. Write `build --features=foo --release` or `"build --features=foo --release"` for two flags. The form `build "--features=foo --release"` now passes one argument.
 - The unreleased `Cli::inspect_with` and `Cli::inspect_argv_with` APIs have been replaced by `Cli::try_parse_from`. The landing page now handles JSON conversion itself. The library no longer exports `Inspection`, `Settings` or `Command`.
 - The wasm32 library exposes parsing and planning only. Process handling, execution and progress reporting are available on native targets.
 - The published crate leaves the site out: the `exclude` list in `Cargo.toml` has the landing page in it now, so what crates.io serves is the library and the binary.

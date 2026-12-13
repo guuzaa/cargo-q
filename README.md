@@ -74,6 +74,26 @@ cargo q "build --features test"  # feature named test
 cargo q build --features=test    # same
 ```
 
+### Arguments with spaces
+
+The shell removes the outer quotes. Inside a grouped command, use single
+or double quotes around a value to preserve spaces or an empty argument.
+These examples use a POSIX shell.
+
+```bash
+cargo q 'run -- "hello world" ""' check
+cargo q 'test -- --skip "some test"'
+cargo q build --manifest-path="my project/Cargo.toml" --release
+```
+
+Inside a group, quotes start a value at the beginning of a word or after
+`=`. Backslashes stay literal, including in Windows paths. An unclosed
+inner quote stops the list before any command runs.
+
+An argument starting with `--flag=` or `-x=` keeps its entire value.
+To pass another flag, put it outside the value's quotes or group the whole
+command, as in `cargo q "build --features=foo --release"`.
+
 ### Dry Run
 
 `-n`/`--dry-run` shows how a command line was split, without running anything:

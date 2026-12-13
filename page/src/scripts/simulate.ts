@@ -8,6 +8,7 @@
  * command with `--no-fancy` or `-v`, the failures, and the summary.
  */
 
+import { quote } from './tokens';
 import type { Command } from './wasm';
 
 export interface RunOptions {
@@ -202,7 +203,7 @@ function testFailure(): Script {
 const stripAnsi = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, '');
 
 export const display = (command: Command) =>
-  ['cargo', command.name, ...command.args].join(' ');
+  ['cargo', command.name, ...command.args.map(quote)].join(' ');
 
 /** The progress bar: done, running, and what is left (`progress_bar`). */
 function progressBar(done: number, running: number, total: number, width: number): string {

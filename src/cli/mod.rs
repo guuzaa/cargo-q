@@ -98,8 +98,11 @@ impl Cli {
     /// Parse a full argument list, including the program name and optional
     /// cargo subcommand name (`cargo q check` or `cargo-q check`).
     /// Returns the CLI diagnostic on error without printing or exiting.
-    pub fn try_parse_from(argv: impl IntoIterator<Item = OsString>) -> Result<Outcome, String> {
-        Self::parse_from(&Self::command_line(argv)).map_err(|err| err.message())
+    pub fn try_parse_from(
+        argv: impl IntoIterator<Item = impl Into<OsString>>,
+    ) -> Result<Outcome, String> {
+        let args = Self::command_line(argv.into_iter().map(Into::into));
+        Self::parse_from(&args).map_err(|err| err.message())
     }
 
     /// The options as requested, before applying [`Options::supported`].

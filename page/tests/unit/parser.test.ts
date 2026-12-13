@@ -27,6 +27,18 @@ describe("cargo-q's parser", () => {
     expect(result.warning).toBeNull();
   });
 
+  it('keeps inner quotes and empty arguments in the WASM parser and static preview', async () => {
+    const parser = await buildParser();
+    const group = 'run -- "hello world" ""';
+    const result = parser.inspect(['cargo', 'q', group, 'check', '--manifest-path=a b/Cargo.toml']);
+    expect(result.commands).toEqual([
+      { name: 'run', args: ['--', 'hello world', ''] },
+      { name: 'check', args: ['--manifest-path=a b/Cargo.toml'] },
+    ]);
+    expect(await dryRun(`cargo q -n '${group}'`)).toContain('  cargo run -- "hello world" ""');
+    expect(parser.inspect(['cargo', 'q', 'run -- "hello']).exitCode).toBe(1);
+  });
+
   it('splits a line into the commands it would run', async () => {
     const parser = await buildParser();
     const inspection = parser.inspect(['cargo', 'q', 'fmt', 'check']);

@@ -1,3 +1,5 @@
+//! Native execution strategies for a list of parsed routines.
+
 mod parallel;
 mod repeat;
 mod report;
@@ -18,6 +20,7 @@ use std::thread;
 
 const MAX_THREADS: usize = 8;
 
+/// Available parallelism, with a fallback if the host cannot report it.
 #[inline]
 #[must_use]
 pub fn num_cpus() -> usize {
@@ -26,13 +29,13 @@ pub fn num_cpus() -> usize {
         .unwrap_or(MAX_THREADS)
 }
 
+/// Schedule routines and report progress to a shared observer.
 pub trait Strategy {
     /// Run every routine and report the first failure, so callers can turn a
     /// failed command into a non-zero exit status.
     ///
     /// A strategy decides only *when* each routine runs; reporting progress
-    /// and deciding whether to keep going are shared (see [`run_one`] and
-    /// [`run_list`]).
+    /// and deciding whether to keep going are shared.
     fn execute(
         &self,
         routines: &[Routine],

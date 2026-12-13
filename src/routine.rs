@@ -1,3 +1,7 @@
+//! Split Cargo commands and inspect their argument boundaries.
+
+mod words;
+
 #[cfg(not(target_arch = "wasm32"))]
 use crate::process::{self, Termination};
 use crate::subcommand::Subcommands;
@@ -6,6 +10,7 @@ use std::fmt;
 #[cfg(not(target_arch = "wasm32"))]
 use std::io;
 
+/// A Cargo subcommand and its arguments, kept in their native OS encoding.
 #[derive(Debug, Default, Clone)]
 pub struct Routine {
     #[cfg(not(target_arch = "wasm32"))]
@@ -18,7 +23,12 @@ impl fmt::Display for Routine {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "cargo {}", self.name.to_string_lossy())?;
         for arg in &self.args {
-            write!(f, " {}", arg.to_string_lossy())?;
+            let value = arg.to_string_lossy();
+            if value.is_empty() || value.contains(char::is_whitespace) {
+                write!(f, " {value:?}")?;
+            } else {
+                write!(f, " {value}")?;
+            }
         }
         Ok(())
     }
@@ -65,7 +75,9 @@ impl Routine {
     /// starts with `-`, every word is an argument to the preceding command
     /// (e.g. `cargo q build "--features test"`). Otherwise the token is a
     /// complete command, matching quoted CLI arguments such as
-    /// `"test --features f1"`.
+    /// `"test --features f1"`. Inside such a group, quote a value containing
+    /// spaces, e.g. `'run -- "hello world"'`. An argv token starting with
+    /// `-flag=` or `--flag=` keeps its entire value, including whitespace.
     pub fn parse_many<I, S>(tokens: I) -> Result<Vec<Self>, String>
     where
         I: IntoIterator<Item = S>,
@@ -83,17 +95,7 @@ impl Routine {
         let mut routines: Vec<Routine> = vec![];
 
         for token in tokens {
-            let token = token.as_ref();
-            let (name, args) = match token.to_str() {
-                Some(s) => {
-                    let mut parts = s.split_whitespace();
-                    let Some(name) = parts.next() else {
-                        return Err("command must not be empty".to_string());
-                    };
-                    (OsString::from(name), parts.map(OsString::from).collect())
-                }
-                None => (token.to_os_string(), Vec::new()),
-            };
+            let (name, args) = words::split(token.as_ref())?;
 
             if name.as_encoded_bytes().starts_with(b"-") {
                 match routines.last_mut() {
@@ -137,67 +139,63 @@ impl Routine {
         routines: &[Self],
         known: &Subcommands,
     ) -> Result<(), String> {
-        if !matches!(known.is_known(name), Some(false)) {
-            return Ok(());
-        }
         let Some((last, earlier)) = routines.split_last() else {
             return Ok(());
         };
-
-        let name = name.to_string_lossy();
-        let prefix = Self::q_prefix(earlier);
-
-        let mut words = vec![last.to_q_tokens(), name.to_string()];
-        words.extend(extra.iter().map(|arg| arg.to_string_lossy().into_owned()));
-        let quoted_cmd = words.join(" ");
-
-        let attached_hint = match last.attached_form(&name, extra) {
-            Some(attached) => format!("\nhelp: or attach the value: {prefix}{attached}"),
-            None => String::new(),
-        };
-
-        Err(format!(
-            "error: '{name}' is not a cargo subcommand\n\
-             help: quote the whole command: {prefix}\"{quoted_cmd}\"{attached_hint}"
-        ))
-    }
-
-    /// `cargo q ` followed by already-parsed commands, each ending in a space.
-    fn q_prefix(routines: &[Self]) -> String {
-        let commands: String = routines.iter().fold(String::new(), |mut acc, routine| {
-            acc.push_str(&routine.to_q_tokens());
-            acc.push(' ');
-            acc
-        });
-        format!("cargo q {commands}")
-    }
-
-    /// This command as cargo-q would accept it: `name` plus its arguments.
-    fn to_q_tokens(&self) -> String {
-        join_lossy(std::iter::once(&self.name).chain(self.args.iter()))
-    }
-
-    /// Attach `value` (and any extra words) to the last flag with `=`.
-    ///
-    /// Only offered when that last argument looks like a flag that still
-    /// needs a value: it starts with `-` and does not already contain `=`.
-    fn attached_form(&self, value: &str, extra: &[OsString]) -> Option<String> {
-        let (flag, head) = self.args.split_last()?;
-        let flag = flag.to_str()?;
-        if !flag.starts_with('-') || flag.contains('=') {
-            return None;
+        if !matches!(known.is_known(name), Some(false)) {
+            return Ok(());
         }
 
-        // Extra words are quoted with the value so they stay in one token.
-        let value = match extra {
-            [] => value.to_string(),
-            extra => format!("\"{value} {}\"", join_lossy(extra)),
-        };
+        let mut prefix = String::from("cargo q ");
+        for routine in earlier {
+            prefix.push_str(&routine.as_group(&routine.args));
+            prefix.push(' ');
+        }
 
-        Some(format!(
-            "{} {flag}={value}",
-            join_lossy(std::iter::once(&self.name).chain(head))
-        ))
+        let mut args = last.args.clone();
+        args.push(name.to_owned());
+        args.extend_from_slice(extra);
+        let quoted = last.as_group(&args);
+        let mut message = format!(
+            "error: '{}' is not a cargo subcommand\n\
+             help: quote the whole command: {prefix}{quoted}",
+            name.to_string_lossy()
+        );
+        if let Some((flag, head)) = last.args.split_last() {
+            let flag = flag.to_string_lossy();
+            if flag.starts_with('-') && !matches!(&*flag, "-" | "--") && !flag.contains('=') {
+                let value = std::iter::once(name)
+                    .chain(extra.iter().map(OsString::as_os_str))
+                    .map(OsStr::to_string_lossy)
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let value = shell_quote(&value);
+                message.push_str(&format!(
+                    "\nhelp: or attach the value: {prefix}{} {flag}={value}",
+                    last.as_group(head)
+                ));
+            }
+        }
+        Err(message)
+    }
+
+    /// Rebuild a command for the diagnostic, preserving grouped values
+    /// through both the outer shell and cargo-q's own word splitting.
+    fn as_group(&self, args: &[OsString]) -> String {
+        let mut text = self.name.to_string_lossy().into_owned();
+        for arg in args {
+            text.push(' ');
+            let arg = arg.to_string_lossy();
+            if arg.is_empty() || arg.contains(char::is_whitespace) || arg.starts_with(['\'', '"']) {
+                let quote = if arg.contains('\'') { '"' } else { '\'' };
+                text.push(quote);
+                text.push_str(&arg);
+                text.push(quote);
+            } else {
+                text.push_str(&arg);
+            }
+        }
+        shell_quote(&text)
     }
 
     /// Run this routine. The executable was resolved once, when the
@@ -223,19 +221,23 @@ impl Routine {
     }
 }
 
-/// `parts` joined by spaces, each rendered as lossy UTF-8: these strings are
-/// only ever shown to a human, so an argument cargo-q cannot round-trip
-/// verbatim is better echoed back with replacement characters than dropped.
-fn join_lossy<I, S>(parts: I) -> String
-where
-    I: IntoIterator<Item = S>,
-    S: AsRef<OsStr>,
-{
-    parts
-        .into_iter()
-        .map(|part| part.as_ref().to_string_lossy().into_owned())
-        .collect::<Vec<_>>()
-        .join(" ")
+fn shell_quote(text: &str) -> String {
+    if !text.is_empty()
+        && text
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || "-_./=+".contains(ch))
+    {
+        return text.to_owned();
+    }
+    let mut quoted = String::from("\"");
+    for ch in text.chars() {
+        if matches!(ch, '\\' | '"' | '$' | '`') {
+            quoted.push('\\');
+        }
+        quoted.push(ch);
+    }
+    quoted.push('"');
+    quoted
 }
 
 #[cfg(test)]
@@ -285,6 +287,62 @@ mod tests {
     }
 
     #[test]
+    fn grouped_commands_keep_spaces_empty_values_and_literal_paths() {
+        let routines = Routine::parse_many([
+            r#"run -- "hello  world" '' don't "C:\my folder\file" 'a "quote"'"#,
+            "test -- --skip 'some test'",
+        ])
+        .unwrap();
+        assert_eq!(
+            routines[0].args(),
+            [
+                "--",
+                "hello  world",
+                "",
+                "don't",
+                r"C:\my folder\file",
+                r#"a "quote""#
+            ]
+        );
+        assert_eq!(routines[1].args(), ["--", "--skip", "some test"]);
+    }
+
+    #[test]
+    fn attached_values_keep_their_shell_boundaries() {
+        let routines = Routine::parse_many([
+            "build",
+            "--manifest-path=my project/Cargo.toml",
+            "-r",
+            r#"check --manifest-path="my project/Cargo.toml" -r"#,
+            "test",
+            r#"--features 'a b' --no-run"#,
+        ])
+        .unwrap();
+        assert_eq!(
+            routines[0].args(),
+            ["--manifest-path=my project/Cargo.toml", "-r"]
+        );
+        assert_eq!(routines[1].args(), routines[0].args());
+        assert_eq!(routines[2].args(), ["--features", "a b", "--no-run"]);
+    }
+
+    #[test]
+    fn an_unclosed_inner_quote_rejects_the_whole_list() {
+        for command in ["run -- 'some text", "build --features=\"foo"] {
+            let err = Routine::parse_many(["check", command]).unwrap_err();
+            assert!(err.contains("unclosed"), "{err}");
+        }
+    }
+
+    #[test]
+    fn a_separator_cannot_take_an_attached_value() {
+        let err = Routine::parse_many_with(["run", "--", "hello"], &Subcommands::with_names(&[]))
+            .unwrap_err();
+        assert!(!err.contains("--="), "{err}");
+        assert!(err.contains(r#""run -- hello""#), "{err}");
+    }
+
+    #[test]
     fn test_parse_many_leading_flag_is_error() {
         let err = Routine::parse_many(["-r", "test"]).unwrap_err();
         assert!(err.contains("-r"));
@@ -309,6 +367,19 @@ mod tests {
         assert!(err.contains("'f1'"), "{err}");
         assert!(err.contains("cargo q \"build --features f1\""), "{err}");
         assert!(err.contains("cargo q build --features=f1"), "{err}");
+    }
+
+    #[test]
+    fn hints_preserve_the_preceding_command_and_its_argument_boundaries() {
+        let err = Routine::parse_many_with(
+            [r#"run -- "hello world" ''"#, "build", "--features", "f1"],
+            &Subcommands::with_names(&[]),
+        )
+        .unwrap_err();
+        assert!(
+            err.contains(r#"cargo q "run -- 'hello world' ''" "build --features f1""#),
+            "{err}"
+        );
     }
 
     #[test]

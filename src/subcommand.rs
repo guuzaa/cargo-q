@@ -72,6 +72,8 @@ pub struct Subcommands {
 }
 
 impl Subcommands {
+    /// Use local Cargo discovery on demand. On wasm32 only built-ins are known.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
