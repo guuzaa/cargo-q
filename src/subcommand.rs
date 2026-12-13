@@ -8,9 +8,11 @@
 
 use std::collections::HashSet;
 use std::ffi::OsStr;
+#[cfg(not(target_arch = "wasm32"))]
 use std::process::Command;
 use std::sync::OnceLock;
 
+#[cfg(not(target_arch = "wasm32"))]
 use crate::process;
 
 /// Cargo's built-in subcommands, plus `clippy` and `fmt`, which every Rust
@@ -134,15 +136,22 @@ impl Subcommands {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
+fn discover() -> Option<HashSet<String>> {
+    None
+}
+
 /// Ask cargo for every subcommand it can see: built-ins, aliases, and
 /// `cargo-*` binaries on `PATH`.
 ///
 /// `None` when cargo cannot be consulted; a name must not be rejected on the
 /// strength of a missing answer.
+#[cfg(not(target_arch = "wasm32"))]
 fn discover() -> Option<HashSet<String>> {
     list_from_cargo(Command::new(process::cargo_bin()))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn list_from_cargo(mut cargo: Command) -> Option<HashSet<String>> {
     // Force a plain listing. `CARGO_TERM_COLOR=always` (or `term.color =
     // "always"`) colorizes `cargo --list` even when stdout is a pipe, and the
@@ -166,7 +175,7 @@ fn list_from_cargo(mut cargo: Command) -> Option<HashSet<String>> {
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
 

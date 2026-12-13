@@ -48,20 +48,19 @@ impl Default for Options {
 }
 
 impl Options {
-    /// Parallel commands cannot each inherit the TTY, so `--verbose` is
-    /// dropped and the run stays quiet.
-    pub(crate) fn supported(self) -> Self {
+    /// Return the effective options and any warning to show before execution.
+    #[must_use]
+    pub fn supported(mut self) -> (Self, Option<&'static str>) {
         if self.verbose && self.parallel {
-            eprintln!(
-                "warning: -v/--verbose is not supported with -p/--parallel; running quietly\n\
-                 help: use -v/--verbose only to watch each command's output"
+            self.verbose = false;
+            return (
+                self,
+                Some(
+                    "warning: -v/--verbose is not supported with -p/--parallel; running quietly\n\
+                 help: use -v/--verbose only to watch each command's output",
+                ),
             );
-            Self {
-                verbose: false,
-                ..self
-            }
-        } else {
-            self
         }
+        (self, None)
     }
 }

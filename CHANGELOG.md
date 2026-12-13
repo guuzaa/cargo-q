@@ -3,13 +3,19 @@
 ## [Unreleased]
 ### Added
 - The library builds for `wasm32-unknown-unknown` now. A browser has no processes to spawn and no signals to catch, so the wasm32 build parses a command line and says what it means, but cannot run it.
-- `Cli::inspect_with` says what a command line means, without running it: cargo-q's own options and the commands the line was split into. A line that asks for the help or for the version says so, too. The known cargo subcommand names are the caller's, so a caller that cannot ask cargo can use it as well; `Subcommands::new()` is the answer of a cargo that can.
-- `Inspection` carries more of what a run decides, so a caller does not repeat it: `settings` is the options as values (`Settings`), `plan` is the text `--dry-run` prints, and `exit_code` is the code the process ends with right away (0 for the help and the version, 2 for a line the option parser rejects, 1 for a command it cannot split). `Cli::inspect_argv_with` takes the whole command line, program name included, and drops the `q` that names the subcommand the way a run does.
+- `Cli::try_parse_from` parses a full argument list without printing or exiting. It returns an `Outcome` or the CLI diagnostic. Use `Cli::routines_with` to split commands, `Cli::given_options` for the flags in order, and `Cli::options` for their values.
+- `Options::supported` returns the effective options and any warning. `cargo_q::plan` formats the dry-run output.
 - `Subcommands::with_names` builds a lookup over an explicit set of names, and `Subcommands::well_known` returns the names cargo-q knows without asking cargo at all. The type lives in the `subcommand` module, which is public now: `cargo_q::subcommand::Subcommands`.
 - `Routine::name` and `Routine::args` read a parsed command: its name and its arguments.
 - `cargo_q::VERSION` is the version of cargo-q the crate was built from.
 
+### Fixed
+- The landing page displays the same warning as the CLI when combining verbose and parallel mode, including during a dry run.
+- The original `cargo_q::executor::Options` import works alongside `cargo_q::options::Options` on native targets.
+
 ### Changed
+- The unreleased `Cli::inspect_with` and `Cli::inspect_argv_with` APIs have been replaced by `Cli::try_parse_from`. The landing page now handles JSON conversion itself. The library no longer exports `Inspection`, `Settings` or `Command`.
+- The wasm32 library exposes parsing and planning only. Process handling, execution and progress reporting are available on native targets.
 - The published crate leaves the site out: the `exclude` list in `Cargo.toml` has the landing page in it now, so what crates.io serves is the library and the binary.
 
 ## [0.7.1] - 2026-11-01

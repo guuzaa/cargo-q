@@ -589,6 +589,7 @@ export class Shell {
       return { code: inspection.exitCode ?? 1, cargoQ: true };
     }
 
+    if (inspection.warning) this.out(inspection.warning);
     const { settings } = inspection;
     if (settings.dryRun && inspection.plan) {
       this.out(inspection.plan.trimEnd());

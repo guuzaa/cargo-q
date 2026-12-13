@@ -6,18 +6,21 @@
 //! spawning, execution strategies) directly.
 
 pub mod cli;
-pub mod executor;
 pub mod options;
-#[cfg(not(target_arch = "wasm32"))]
-#[path = "process.rs"]
-pub mod process;
-#[cfg(target_arch = "wasm32")]
-#[path = "process_wasm.rs"]
-pub mod process;
-pub mod progress;
+mod plan;
 pub mod routine;
-pub mod strategy;
 pub mod subcommand;
+
+pub use plan::plan;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod executor;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod process;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod progress;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod strategy;
 
 /// The version of cargo-q this crate was built from.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

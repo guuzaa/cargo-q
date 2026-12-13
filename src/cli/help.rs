@@ -2,7 +2,7 @@
 
 /// Which help text to show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Help {
+pub enum Help {
     /// `-h`: a summary of the options.
     Short,
     /// `--help`: the full text.
@@ -11,7 +11,8 @@ pub(super) enum Help {
 
 impl Help {
     /// The text of the help: the summary, or the full text.
-    pub(super) fn text(self) -> &'static str {
+    #[must_use]
+    pub fn text(self) -> &'static str {
         match self {
             Help::Short => HELP_SHORT,
             Help::Long => HELP_LONG,
@@ -20,12 +21,14 @@ impl Help {
 }
 
 /// Print the help text, then end the process.
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn print_help(help: Help) -> ! {
     print!("{}", help.text());
     std::process::exit(0);
 }
 
 /// Print the version, then end the process.
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn print_version() -> ! {
     println!("cargo-q {}", crate::VERSION);
     std::process::exit(0);

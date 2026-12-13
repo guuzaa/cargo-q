@@ -9,7 +9,7 @@
 //! its own: it loads the module, writes its input into a buffer the module
 //! owns, calls one function, and reads the answer back out.
 
-use cargo_q::cli::Cli;
+mod inspect;
 use cargo_q::subcommand::Subcommands;
 use std::ffi::OsString;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -111,7 +111,7 @@ pub extern "C" fn cq_well_known_len() -> usize {
 ///  "settings":{"verbose":false,"parallel":false,"keepGoing":false,
 ///              "dryRun":true,"noFancy":false,"repeat":1},
 ///  "plan":"1 command(s), sequentially:\n  cargo build -r\n",
-///  "exitCode":null,"error":null,"help":null,"version":null}
+///  "exitCode":null,"warning":null,"error":null,"help":null,"version":null}
 /// ```
 ///
 /// The bytes of the answer live in the module's memory; their length is
@@ -131,103 +131,11 @@ pub extern "C" fn cq_inspect(len: usize) -> *const u8 {
     let refs: Vec<&str> = names.iter().map(String::as_str).collect();
     let known = Subcommands::with_names(&refs);
 
-    let inspection = Cli::inspect_argv_with(tokens, &known);
-    let json = to_json(&inspection);
+    let json = inspect::inspect(tokens, &known);
 
     let mut result = RESULT.lock().expect("the answer buffer is not poisoned");
     result.clear();
     result.extend_from_slice(json.as_bytes());
     RESULT_LEN.store(result.len(), Ordering::SeqCst);
     result.as_ptr()
-}
-
-/// The inspection, as JSON.
-fn to_json(inspection: &cargo_q::cli::Inspection) -> String {
-    let mut json = String::from("{\"options\":[");
-    for (index, option) in inspection.options.iter().enumerate() {
-        if index > 0 {
-            json.push(',');
-        }
-        json.push('"');
-        escape(&mut json, option);
-        json.push('"');
-    }
-
-    json.push_str("],\"commands\":[");
-    for (index, command) in inspection.commands.iter().enumerate() {
-        if index > 0 {
-            json.push(',');
-        }
-        json.push_str("{\"name\":\"");
-        escape(&mut json, &command.name);
-        json.push_str("\",\"args\":[");
-        for (index, arg) in command.args.iter().enumerate() {
-            if index > 0 {
-                json.push(',');
-            }
-            json.push('"');
-            escape(&mut json, arg);
-            json.push('"');
-        }
-        json.push_str("]}");
-    }
-
-    let settings = &inspection.settings;
-    json.push_str(&format!(
-        "],\"settings\":{{\"verbose\":{},\"parallel\":{},\"keepGoing\":{},\"dryRun\":{},\"noFancy\":{},\"repeat\":{}}}",
-        settings.verbose,
-        settings.parallel,
-        settings.keep_going,
-        settings.dry_run,
-        settings.no_fancy,
-        settings.repeat,
-    ));
-
-    json.push_str(",\"plan\":");
-    string_or_null(&mut json, inspection.plan.as_deref());
-    json.push_str(",\"exitCode\":");
-    match inspection.exit_code {
-        Some(code) => json.push_str(&code.to_string()),
-        None => json.push_str("null"),
-    }
-    json.push_str(",\"error\":");
-    string_or_null(&mut json, inspection.error.as_deref());
-    json.push_str(",\"help\":");
-    string_or_null(&mut json, inspection.help);
-    json.push_str(",\"version\":");
-    string_or_null(&mut json, inspection.version);
-
-    json.push('}');
-    json
-}
-
-/// A JSON string, or `null`.
-fn string_or_null(json: &mut String, text: Option<&str>) {
-    match text {
-        Some(text) => {
-            json.push('"');
-            escape(json, text);
-            json.push('"');
-        }
-        None => json.push_str("null"),
-    }
-}
-
-/// Write a string into a JSON string, without the quotes around it.
-fn escape(json: &mut String, text: &str) {
-    for character in text.chars() {
-        match character {
-            '"' => json.push_str("\\\""),
-            '\\' => json.push_str("\\\\"),
-            '\n' => json.push_str("\\n"),
-            '\r' => json.push_str("\\r"),
-            '\t' => json.push_str("\\t"),
-            '\u{08}' => json.push_str("\\b"),
-            '\u{0c}' => json.push_str("\\f"),
-            c if (c as u32) < 0x20 => {
-                json.push_str(&format!("\\u{:04x}", c as u32));
-            }
-            c => json.push(c),
-        }
-    }
 }

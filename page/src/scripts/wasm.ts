@@ -18,7 +18,9 @@ export interface Inspection {
   version: string | null;
   /** The error the line would report, when cargo-q rejects it. */
   error: string | null;
-  /** The options, as values. */
+  /** A warning to display before the plan or simulated run. */
+  warning: string | null;
+  /** Effective options after applying cargo-q compatibility rules. */
   settings: Settings;
   /** What `--dry-run` prints for the commands, when the line splits into any. */
   plan: string | null;

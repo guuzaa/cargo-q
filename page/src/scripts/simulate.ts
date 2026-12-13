@@ -235,13 +235,7 @@ interface Live extends Job {
 
 /** Run a list of commands the way cargo-q would. Resolves to the exit code. */
 export async function runCargoQ(commands: Command[], options: RunOptions, host: Host): Promise<number> {
-  let verbose = options.verbose;
-  if (verbose && options.parallel) {
-    host.write(
-      "warning: -v/--verbose is not supported with -p/--parallel; running quietly\nhelp: use -v/--verbose only to watch each command's output\n",
-    );
-    verbose = false;
-  }
+  const { verbose } = options;
   const fancy = options.fancy && !verbose;
   const color = options.fancy;
   const paint = (text: string) => (color ? text : stripAnsi(text));

@@ -33,6 +33,6 @@ export function buildParser(): Promise<Parser> {
 export async function dryRun(line: string): Promise<string[]> {
   const parser = await buildParser();
   const inspection = parser.inspect(line.split(/\s+/).filter(Boolean));
-  const text = inspection.plan ?? inspection.error ?? '';
+  const text = [inspection.warning, inspection.plan ?? inspection.error].filter(Boolean).join('\n');
   return text.split('\n').filter(Boolean).slice(0, 4);
 }

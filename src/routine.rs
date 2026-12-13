@@ -1,11 +1,14 @@
+#[cfg(not(target_arch = "wasm32"))]
 use crate::process::{self, Termination};
 use crate::subcommand::Subcommands;
 use std::ffi::{OsStr, OsString};
 use std::fmt;
+#[cfg(not(target_arch = "wasm32"))]
 use std::io;
 
 #[derive(Debug, Default, Clone)]
 pub struct Routine {
+    #[cfg(not(target_arch = "wasm32"))]
     bin: OsString,
     name: OsString,
     args: Vec<OsString>,
@@ -24,6 +27,7 @@ impl fmt::Display for Routine {
 impl Routine {
     fn new(name: OsString, args: Vec<OsString>) -> Self {
         Self {
+            #[cfg(not(target_arch = "wasm32"))]
             bin: process::cargo_bin(),
             name,
             args,
@@ -202,6 +206,7 @@ impl Routine {
     ///
     /// `color` asks the child to colorize output that is being captured for a
     /// terminal to show later (see [`crate::process::run_command`]).
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn run(
         &self,
         verbose: bool,

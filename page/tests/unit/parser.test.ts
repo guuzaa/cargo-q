@@ -7,6 +7,26 @@ beforeAll(async () => {
 });
 
 describe("cargo-q's parser", () => {
+  it('keeps the requested flags and applies the effective options', async () => {
+    const parser = await buildParser();
+    const result = parser.inspect(['cargo', 'q', '-vpk', '--no-fancy', 'check']);
+    expect(result.options).toEqual(['--verbose', '--parallel', '--keep-going', '--no-fancy']);
+    expect(result.settings).toEqual({
+      verbose: false, parallel: true, keepGoing: true, dryRun: false, noFancy: true, repeat: 1,
+    });
+    expect(result.warning).toContain('running quietly');
+    expect(parser.inspect(['cargo', 'q', '-vp', 'check', 'unknown-token']).warning).toBeNull();
+  });
+
+  it('preserves repeat values in the options and plan', async () => {
+    const parser = await buildParser();
+    const result = parser.inspect(['cargo', 'q', '-n', '--repeat', '3', 'check']);
+    expect(result.options).toEqual(['--dry-run', '--repeat 3']);
+    expect(result.settings.repeat).toBe(3);
+    expect(result.plan).toContain('x 3 rounds');
+    expect(result.warning).toBeNull();
+  });
+
   it('splits a line into the commands it would run', async () => {
     const parser = await buildParser();
     const inspection = parser.inspect(['cargo', 'q', 'fmt', 'check']);

@@ -62,8 +62,9 @@ Worker. It has its own toolchain (pnpm) and its own README (`page/README.md`).
   by cargo-q's own parser, and the cargo commands are then *simulated*
   (`page/src/scripts/simulate.ts`), so nothing runs on the visitor's
   machine. `cargo test` fails in the simulation on purpose.
-- The wasm32 build of this crate has no processes to spawn: `src/process.rs`
-  is the native one, and `src/process_wasm.rs` a stub with the same API.
+- The wasm32 build includes parsing and planning. Process handling,
+  execution and progress reporting compile only on native targets.
+  `page/wasm/src/inspect.rs` converts parser results to JSON for the page.
   `cargo q "check --target wasm32-unknown-unknown"` must keep working.
 - `page/public/demo/*.ansi` are recordings of real runs; `page/README.md`
   says how to record a new one.

@@ -160,6 +160,29 @@ fn keep_going_labels_every_failure_with_its_exit_code() {
     );
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn executor_still_exports_options() {
+    let options: cargo_q::executor::Options = cargo_q::options::Options::default();
+    assert_eq!(options.repeat, 1);
+}
+
+#[test]
+fn parallel_verbose_dry_run_warns_and_prints_the_plan() {
+    let output = cargo_q_output(&["-vpn", "check"]);
+    assert!(output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        stderr.matches("warning: -v/--verbose").count(),
+        1,
+        "{stderr}"
+    );
+    assert_eq!(
+        output.stdout,
+        b"1 command(s), in parallel:\n  cargo check\n"
+    );
+}
+
 /// A dry run spawns nothing, so a command that would fail still exits zero.
 #[test]
 fn dry_run_prints_the_plan_without_running_anything() {

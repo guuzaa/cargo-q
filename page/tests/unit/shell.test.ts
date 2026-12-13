@@ -19,6 +19,15 @@ async function run(page: FakePage, line: string): Promise<number> {
 }
 
 describe('the shell', () => {
+  it('warns once before printing a parallel verbose dry run', async () => {
+    vi.useFakeTimers();
+    const page = makePage();
+    expect(await run(page, 'cargo q -vpn check')).toBe(0);
+    const text = page.terminal.text;
+    expect(text.match(/warning: -v\/--verbose/g)).toHaveLength(1);
+    expect(text.indexOf('1 command(s), in parallel:')).toBeGreaterThan(text.indexOf('warning:'));
+  });
+
   it('shows what cargo-q makes of the line', async () => {
     vi.useFakeTimers();
     const page = makePage();

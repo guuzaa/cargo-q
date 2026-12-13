@@ -1,9 +1,13 @@
-use cargo_q::cli::Cli;
+#[cfg(not(target_arch = "wasm32"))]
 use cargo_q::process::Termination;
-use std::io::ErrorKind;
+#[cfg(not(target_arch = "wasm32"))]
 use std::process::ExitCode;
 
+#[cfg(not(target_arch = "wasm32"))]
 fn main() -> ExitCode {
+    use cargo_q::cli::Cli;
+    use std::io::ErrorKind;
+
     match Cli::parse().run() {
         Ok(term) => exit_code(term),
         Err(e) if e.kind() == ErrorKind::Interrupted => ExitCode::from(130),
@@ -19,13 +23,18 @@ fn main() -> ExitCode {
 /// `ExitCode` carries a `u8`, while a child's status is a full `i32` on
 /// Windows. Unix statuses always fit; anything wider degrades to a plain
 /// failure rather than wrapping into a bogus small code.
+#[cfg(not(target_arch = "wasm32"))]
 fn exit_code(term: Termination) -> ExitCode {
     u8::try_from(term.exit_code())
         .map(ExitCode::from)
         .unwrap_or(ExitCode::FAILURE)
 }
 
-#[cfg(test)]
+// Only the parser library is used in the browser.
+#[cfg(target_arch = "wasm32")]
+fn main() {}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
 

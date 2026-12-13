@@ -1,4 +1,5 @@
-use crate::options::Options;
+pub use crate::options::Options;
+use crate::plan;
 use crate::process::Termination;
 use crate::progress;
 use crate::routine::Routine;
@@ -17,7 +18,10 @@ impl Executor {
 
     /// Run the routines with the selected strategy.
     pub fn execute(&self) -> io::Result<Termination> {
-        let options = self.options.supported();
+        let (options, warning) = self.options.supported();
+        if let Some(message) = warning {
+            eprintln!("{message}");
+        }
 
         // The rounds of a repeated run go one after another, so there is
         // nothing for `--parallel` to do. The command line rejects the
@@ -78,69 +82,43 @@ impl Executor {
     }
 }
 
-/// The text `--dry-run` prints: a header, then one line per command.
-///
-/// A command line is split the same way for a dry run and for a real one,
-/// so a caller that cannot run anything (the landing page) can still show
-/// exactly what a dry run says.
-pub(crate) fn plan(routines: &[Routine], options: Options) -> String {
-    use std::fmt::Write as _;
-
-    let mode = if options.parallel {
-        "in parallel"
-    } else {
-        "sequentially"
-    };
-
-    // The rounds are named only when there are more than one: "2
-    // command(s), sequentially:" reads better than "2 command(s) x 1
-    // rounds, sequentially:".
-    let rounds = match options.repeat.max(1) {
-        1 => String::new(),
-        rounds => format!(" x {rounds} rounds"),
-    };
-
-    let mut text = format!("{} command(s){rounds}, {mode}:\n", routines.len());
-    for routine in routines {
-        writeln!(text, "  {routine}").expect("writing to a String cannot fail");
-    }
-    text
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn parallel_verbose_runs_quietly() {
-        let options = Options {
+        let (options, warning) = Options {
             verbose: true,
             parallel: true,
             ..Default::default()
         }
         .supported();
+        assert!(warning.is_some());
         assert!(!options.verbose, "parallel -v is ignored");
         assert!(options.parallel);
     }
 
     #[test]
     fn sequential_verbose_is_kept() {
-        let options = Options {
+        let (options, warning) = Options {
             verbose: true,
             ..Default::default()
         }
         .supported();
+        assert!(warning.is_none());
         assert!(options.verbose);
         assert!(!options.parallel);
     }
 
     #[test]
     fn parallel_quiet_is_unchanged() {
-        let options = Options {
+        let (options, warning) = Options {
             parallel: true,
             ..Default::default()
         }
         .supported();
+        assert!(warning.is_none());
         assert!(!options.verbose);
         assert!(options.parallel);
     }
