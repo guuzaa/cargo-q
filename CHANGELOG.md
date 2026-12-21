@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+### Fixed
+- Live progress no longer leaves old lines behind in narrow terminals. As the window shrinks, cargo-q shortens the bar, hides it, then shows only the completed and total counts in the status line. If even those counts do not fit, live updates pause until the window widens. Failures and the final summary still print.
+
 ## [0.8.0] - 2026-12-13
 ### Added
 - Inside a grouped command, single and double quotes preserve whitespace and empty arguments. An unclosed inner quote rejects the list before execution.

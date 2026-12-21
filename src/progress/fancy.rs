@@ -37,21 +37,16 @@ const UPDATE_DELAY: Duration = Duration::from_millis(50);
 /// do not appear hung.
 const TIMEOUT_DELAY: Duration = Duration::from_millis(500);
 
+// At the top left, clearing to the end of the screen sends the whole frame
+// into tmux scrollback. Erase the first row separately, clear the rows below
+// it, then return to column zero of the first row.
+const CLEAR_FRAME: &[u8] = b"\r\x1b[K\n\x1b[J\x1b[A";
+
 impl ConsoleProgress {
     pub fn new(total: usize, slots: usize) -> Self {
-        let dirty_cond = Arc::new(Condvar::new());
-        let state = Arc::new(Mutex::new(FancyState {
-            done: false,
-            pending: Vec::new(),
-            dirty: false,
-            dirty_cond: Arc::clone(&dirty_cond),
-            total,
-            done_count: 0,
-            failed_count: 0,
-            started_count: 0,
-            tasks: VecDeque::new(),
-            start_time: Instant::now(),
-        }));
+        let state = FancyState::new(total);
+        let dirty_cond = Arc::clone(&state.dirty_cond);
+        let state = Arc::new(Mutex::new(state));
 
         // Thread to debounce status updates -- waits a bit, then prints after
         // any dirty state. Stdout writes happen without the state lock so a
@@ -173,6 +168,21 @@ struct FancyState {
 }
 
 impl FancyState {
+    fn new(total: usize) -> Self {
+        Self {
+            done: false,
+            pending: Vec::new(),
+            dirty: false,
+            dirty_cond: Arc::new(Condvar::new()),
+            total,
+            done_count: 0,
+            failed_count: 0,
+            started_count: 0,
+            tasks: VecDeque::new(),
+            start_time: Instant::now(),
+        }
+    }
+
     fn dirty(&mut self) {
         self.dirty = true;
         self.dirty_cond.notify_one();
@@ -183,7 +193,8 @@ impl FancyState {
         self.tasks.push_back(Task {
             id,
             start: Instant::now(),
-            message: cmd.to_string(),
+            // A tab, newline or escape in a command must not move the cursor.
+            message: cmd.replace(char::is_control, " "),
         });
         self.dirty();
     }
@@ -222,48 +233,46 @@ impl FancyState {
     /// Build the next progress frame and hand it back so the caller can write
     /// it to stdout without holding the state lock.
     fn take_frame(&mut self, max_cols: usize) -> Vec<u8> {
+        self.dirty = false;
+        // Cursor-up counts one row per newline. Leave the last column unused
+        // so a terminal that wraps immediately cannot add another row.
+        let available = max_cols.saturating_sub(1);
         let failed = self.failed_count;
         let completed = self.done_count + failed;
         let running = self.tasks.len();
         let buf = &mut self.pending;
+        let Some(status) = status_line(completed, running, failed, self.total, available) else {
+            // Clear the last frame once and keep printing failures while paused.
+            return std::mem::take(buf);
+        };
         if !at_column_zero(buf) {
             buf.push(b'\n');
         }
-        let _ = write!(
-            buf,
-            "[{}] {}/{} done, ",
-            progress_bar(completed, running, self.total, 40),
-            completed,
-            self.total
-        );
-        if failed > 0 {
-            let _ = write!(buf, "{failed} failed, ");
-        }
-        let _ = writeln!(buf, "{running} running");
+        let _ = writeln!(buf, "{status}");
         let mut lines = 1;
 
         let max_tasks = 8;
         let now = Instant::now();
         for task in self.tasks.iter().take(max_tasks) {
             let delta = now.duration_since(task.start).as_secs();
-            let _ = writeln!(buf, "{}", task_message(&task.message, delta, max_cols));
+            let _ = writeln!(buf, "{}", task_message(&task.message, delta, available));
             lines += 1;
         }
 
         if self.tasks.len() > max_tasks {
             let remaining = self.tasks.len() - max_tasks;
-            let _ = writeln!(buf, "...and {remaining} more");
-            lines += 1;
+            let more = format!("...and {remaining} more");
+            if more.len() <= available {
+                let _ = writeln!(buf, "{more}");
+                lines += 1;
+            }
         }
 
         // Move cursor up to the first printed line, for overprinting.
         let _ = write!(buf, "\x1b[{lines}A");
 
         let frame = std::mem::take(buf);
-        // If the user hit ctl-c, it may have printed something on the line.
-        // So \r to go to first column first, then clear anything below.
-        buf.extend_from_slice(b"\r\x1b[J");
-        self.dirty = false;
+        buf.extend_from_slice(CLEAR_FRAME);
         frame
     }
 }
@@ -276,27 +285,61 @@ pub fn enabled() -> bool {
 
 /// True when the next write to `buf` starts at column 0.
 ///
-/// After the clear sequence (`\r\x1b[J`) the cursor is already at column 0,
+/// After the clear sequence the cursor is already at column 0,
 /// so the progress bar can be drawn immediately. Failure output that does
 /// not end in a newline would otherwise share a line with the bar.
 fn at_column_zero(buf: &[u8]) -> bool {
-    buf.is_empty() || buf.ends_with(b"\n") || buf == b"\r\x1b[J"
+    buf.is_empty() || buf.ends_with(b"\n") || buf == CLEAR_FRAME
 }
 
-/// Format a task's status message to optionally include how long it has been running
-/// and also to fit within a maximum number of terminal columns.
-fn task_message(message: &str, seconds: u64, max_cols: usize) -> String {
-    let time_note = if seconds > 2 {
-        format!(" ({seconds}s)")
-    } else {
-        String::new()
-    };
-    let mut out = message.to_owned();
-    if out.len() + time_note.len() >= max_cols {
-        let keep = max_cols.saturating_sub(time_note.len() + 3);
-        out = truncate(&out, keep).to_string();
-        out.push_str("...");
+/// Fit the bar around the actual counts, falling back to just the fraction.
+fn status_line(
+    completed: usize,
+    running: usize,
+    failed: usize,
+    total: usize,
+    available: usize,
+) -> Option<String> {
+    const MIN_BAR: usize = 10;
+    const MAX_BAR: usize = 40;
+
+    let fraction = format!("{completed}/{total}");
+    if fraction.len() > available {
+        return None;
     }
+    let stats = if failed == 0 {
+        format!("{fraction} done, {running} running")
+    } else {
+        format!("{fraction} done, {failed} failed, {running} running")
+    };
+    if stats.len() > available {
+        return Some(fraction);
+    }
+    let width = available.saturating_sub(stats.len() + "[] ".len());
+    if width < MIN_BAR {
+        return Some(stats);
+    }
+    let bar = progress_bar(completed, running, total, width.min(MAX_BAR));
+    Some(format!("[{bar}] {stats}"))
+}
+
+/// Reserve space for a useful command prefix before adding elapsed time.
+fn task_message(message: &str, seconds: u64, max_cols: usize) -> String {
+    let mut time_note = String::new();
+    if seconds > 2 {
+        let note = format!(" ({seconds}s)");
+        if note.len() + 4 <= max_cols {
+            time_note = note;
+        }
+    }
+    let room = max_cols - time_note.len();
+    let mut out = if message.len() <= room {
+        message.to_owned()
+    } else if room <= 3 {
+        truncate(message, room).to_owned()
+    } else {
+        format!("{}...", truncate(message, room - 3))
+    };
     out.push_str(&time_note);
     out
 }
@@ -326,33 +369,111 @@ fn progress_bar(completed: usize, running: usize, total: usize, bar_size: usize)
     bar
 }
 
-#[inline]
-fn get_cols() -> usize {
-    ioctl_cols().filter(|&n| n >= 10).unwrap_or(80)
-}
-
 #[cfg(unix)]
-fn ioctl_cols() -> Option<usize> {
+fn get_cols() -> usize {
     use std::os::fd::AsRawFd;
 
     let fd = std::io::stdout().as_raw_fd();
     let mut ws: libc::winsize = unsafe { std::mem::zeroed() };
     let ret = unsafe { libc::ioctl(fd, libc::TIOCGWINSZ, &mut ws) };
-    if ret < 0 || ws.ws_col == 0 {
-        None
+    if ret < 0 {
+        0
     } else {
-        Some(ws.ws_col as usize)
+        ws.ws_col as usize
     }
 }
 
-#[cfg(not(unix))]
-fn ioctl_cols() -> Option<usize> {
-    None
+#[cfg(windows)]
+fn get_cols() -> usize {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::Console::{
+        GetConsoleScreenBufferInfo, CONSOLE_SCREEN_BUFFER_INFO,
+    };
+
+    let handle = io::stdout().as_raw_handle();
+    let mut info = CONSOLE_SCREEN_BUFFER_INFO::default();
+    if unsafe { GetConsoleScreenBufferInfo(handle, &mut info) } == 0 {
+        return 0;
+    }
+    let window = info.srWindow;
+    (i32::from(window.Right) - i32::from(window.Left) + 1) as usize
+}
+
+#[cfg(not(any(unix, windows)))]
+fn get_cols() -> usize {
+    0
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_fits_the_space_left_after_counting() {
+        let status = |available| status_line(1, 1, 0, 3, available);
+        assert_eq!(
+            status(80).unwrap(),
+            "[=============-------------              ] 1/3 done, 1 running"
+        );
+        assert_eq!(status(32).unwrap(), "[===---    ] 1/3 done, 1 running");
+        assert_eq!(status(31).unwrap(), "1/3 done, 1 running");
+        assert_eq!(status(19).unwrap(), "1/3 done, 1 running");
+        assert_eq!(status(18).unwrap(), "1/3");
+        assert_eq!(status(3).unwrap(), "1/3");
+        assert_eq!(status(2), None);
+
+        let stats = "123/10000 done, 12 failed, 2 running";
+        let failed = |available| status_line(123, 2, 12, 10000, available);
+        assert_eq!(failed(stats.len()).unwrap(), stats);
+        assert_eq!(failed(stats.len() - 1).unwrap(), "123/10000");
+        assert_eq!(failed(8), None);
+    }
+
+    #[test]
+    fn every_live_line_fits_and_the_cursor_returns_to_the_top() {
+        let mut state = FancyState::new(100);
+        for id in 0..10 {
+            state.task_started(id, "cargo test\t--features=long-feature\nname");
+        }
+        for cols in 0..=100 {
+            let frame = state.take_frame(cols);
+            if cols <= "0/100".len() {
+                assert!(frame.is_empty());
+                continue;
+            }
+            let frame =
+                std::str::from_utf8(frame.strip_prefix(CLEAR_FRAME).unwrap_or(&frame)).unwrap();
+            let (display, up) = frame.split_once("\x1b[").unwrap();
+            let rows = if cols > "...and 2 more".len() { 10 } else { 9 };
+            assert_eq!(display.lines().count(), rows);
+            assert_eq!(up, format!("{rows}A"));
+            for line in display.lines() {
+                assert!(line.len() < cols, "{cols} columns: {line:?}");
+                assert!(!line.contains(char::is_control));
+            }
+        }
+    }
+
+    #[test]
+    fn resizing_pauses_only_the_overlay_and_clears_it_once() {
+        let mut state = FancyState::new(2);
+        state.task_started(0, "cargo test");
+        assert!(state.take_frame(80).starts_with(b"["));
+        assert_eq!(state.take_frame(3), CLEAR_FRAME);
+        assert!(state.take_frame(3).is_empty());
+
+        let mut tail = Tail::new();
+        tail.push(b"test output");
+        state.task_finished(0, "cargo test", false, Some(101), Some(tail));
+        assert_eq!(
+            state.take_frame(3),
+            b"failed: cargo test (exit 101)\ntest output\n"
+        );
+        assert!(!state.dirty);
+        assert!(state.take_frame(4).starts_with(b"1/2\n"));
+        let frame = state.take_frame(80);
+        assert!(frame.strip_prefix(CLEAR_FRAME).unwrap().starts_with(b"["));
+    }
 
     #[test]
     fn progress_bar_rendering() {
@@ -401,6 +522,12 @@ mod tests {
     fn task_rendering_with_time() {
         assert_eq!(task_message("building foo.o", 5, 80), "building foo.o (5s)");
         assert_eq!(task_message("building foo.o", 5, 10), "bu... (5s)");
+        assert_eq!(task_message("building foo.o", 5, 8), "build...");
+        assert_eq!(task_message("building foo.o", 5, 3), "bui");
+        assert_eq!(task_message("cargo test", 5, 15), "cargo test (5s)");
+        for cols in 0..=80 {
+            assert!(task_message("cargo test --all-targets", u64::MAX, cols).len() <= cols);
+        }
     }
 
     #[test]
@@ -415,8 +542,8 @@ mod tests {
     #[test]
     fn column_zero_after_clear_or_newline() {
         assert!(at_column_zero(b""));
-        assert!(at_column_zero(b"\r\x1b[J"));
+        assert!(at_column_zero(CLEAR_FRAME));
         assert!(at_column_zero(b"hello\n"));
-        assert!(!at_column_zero(b"\r\x1b[Jhello"));
+        assert!(!at_column_zero(&[CLEAR_FRAME, b"hello"].concat()));
     }
 }
