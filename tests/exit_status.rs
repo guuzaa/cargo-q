@@ -331,8 +331,6 @@ fn stalling_cargo(dir: &Path, seconds: u32) -> PathBuf {
 #[cfg(unix)]
 #[test]
 fn interrupt_during_name_resolution_exits_interrupted() {
-    use std::time::{Duration, Instant};
-
     let dir = OutsidePackage::new();
     let pid_file = stalling_cargo(&dir.0, 1);
 
@@ -344,11 +342,7 @@ fn interrupt_during_name_resolution_exits_interrupted() {
         .spawn()
         .expect("run cargo-q");
 
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !pid_file.exists() {
-        assert!(Instant::now() < deadline, "cargo --list never started");
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    wait_for_pid(&pid_file);
 
     let signalled = unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGINT) };
     assert_eq!(signalled, 0, "send SIGINT to cargo-q");
@@ -365,7 +359,7 @@ fn interrupt_during_name_resolution_exits_interrupted() {
 #[cfg(unix)]
 #[test]
 fn sigterm_kills_the_child_and_exits_interrupted() {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     let dir = OutsidePackage::new();
     // Long enough that a missed signal cannot look like a clean exit.
@@ -379,19 +373,7 @@ fn sigterm_kills_the_child_and_exits_interrupted() {
         .spawn()
         .expect("run cargo-q");
 
-    let started = Instant::now();
-    while !pid_file.exists() {
-        assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "child cargo never started"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    let worker_pid: libc::pid_t = std::fs::read_to_string(&pid_file)
-        .expect("read child pid")
-        .trim()
-        .parse()
-        .expect("child pid");
+    let worker_pid = wait_for_pid(&pid_file);
     // The child is in its own process group, so a failed test must kill it
     // itself. Disarmed only after we have seen it die.
     let mut reap_worker = KillOnDrop(Some(worker_pid));
@@ -490,7 +472,7 @@ fn the_terminal_reaches_a_verbose_child() {
 #[cfg(unix)]
 #[test]
 fn a_direct_interrupt_stops_a_verbose_child() {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     let dir = OutsidePackage::new();
     let child_pid_file = dir.0.join("child.pid");
@@ -518,17 +500,9 @@ fn a_direct_interrupt_stops_a_verbose_child() {
         .spawn()
         .expect("run cargo-q");
 
-    let started = Instant::now();
-    while !grandchild_pid_file.exists() {
-        assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "the child cargo never started"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    let child_pid: libc::pid_t = read_number(&child_pid_file);
-    let grandchild_pid: libc::pid_t = read_number(&grandchild_pid_file);
+    let child_pid = wait_for_pid(&child_pid_file);
     let mut reap_child = KillOnDrop(Some(child_pid));
+    let grandchild_pid = wait_for_pid(&grandchild_pid_file);
     // Kept armed: the grandchild is still running and has to be cleaned up.
     let _reap_grandchild = KillOnDrop(Some(grandchild_pid));
 
@@ -562,7 +536,7 @@ fn a_direct_interrupt_stops_a_verbose_child() {
 #[cfg(unix)]
 #[test]
 fn a_direct_interrupt_kills_the_grandchildren_of_a_captured_child() {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     let dir = OutsidePackage::new();
     let child_pid_file = dir.0.join("child.pid");
@@ -597,17 +571,9 @@ fn a_direct_interrupt_kills_the_grandchildren_of_a_captured_child() {
         .spawn()
         .expect("run cargo-q");
 
-    let started = Instant::now();
-    while !grandchild_pid_file.exists() {
-        assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "the child cargo never started"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    let child_pid: libc::pid_t = read_number(&child_pid_file);
-    let grandchild_pid: libc::pid_t = read_number(&grandchild_pid_file);
+    let child_pid = wait_for_pid(&child_pid_file);
     let mut reap_child = KillOnDrop(Some(child_pid));
+    let grandchild_pid = wait_for_pid(&grandchild_pid_file);
     let mut reap_grandchild = KillOnDrop(Some(grandchild_pid));
 
     let cargo_q_pid = libc::pid_t::try_from(cargo_q.id()).expect("cargo-q pid");
@@ -640,17 +606,35 @@ fn write_script(dir: &Path, name: &str, body: &str) -> PathBuf {
     path
 }
 
-/// Read a number a script wrote out.
+/// Shell redirection creates the file before echo writes the PID. Wait for
+/// the terminating newline so even a partial number cannot reach kill().
 #[cfg(unix)]
-fn read_number<T: std::str::FromStr>(path: &Path) -> T
-where
-    T::Err: std::fmt::Debug,
-{
-    std::fs::read_to_string(path)
-        .expect("read file")
-        .trim()
-        .parse()
-        .expect("parse number")
+#[track_caller]
+fn wait_for_pid(path: &Path) -> libc::pid_t {
+    use std::io::ErrorKind;
+    use std::time::{Duration, Instant};
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match std::fs::read_to_string(path) {
+            Ok(text) => {
+                if let Some(line) = text.strip_suffix('\n') {
+                    let pid = line
+                        .parse()
+                        .unwrap_or_else(|e| panic!("invalid PID in {path:?}: {e}"));
+                    assert!(pid > 0, "invalid PID {pid} in {path:?}");
+                    return pid;
+                }
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => panic!("cannot read {path:?}: {e}"),
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for PID in {path:?}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// Kills `pid` on drop so a stalled `sleep` cannot outlive a failed test.
