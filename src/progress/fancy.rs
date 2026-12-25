@@ -3,7 +3,7 @@
 use super::{failure_line, print_summary, truncate, Progress, Tail};
 use std::collections::VecDeque;
 use std::io::{self, IsTerminal, Write};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 /// Currently running command, as tracked for progress updates.
@@ -54,38 +54,16 @@ impl ConsoleProgress {
         let thread = std::thread::spawn({
             let state_lock = Arc::clone(&state);
             move || loop {
-                let pending = {
-                    let (mut state, _) = dirty_cond
-                        .wait_timeout_while(
-                            state_lock.lock().unwrap(),
-                            TIMEOUT_DELAY.checked_sub(UPDATE_DELAY).unwrap(),
-                            |state| !state.done && !state.dirty,
-                        )
-                        .unwrap();
-                    if state.done {
-                        Some(std::mem::take(&mut state.pending))
-                    } else {
-                        None
-                    }
-                };
-
-                if let Some(pending) = pending {
-                    let mut out = std::io::stdout();
-                    out.write_all(&pending).unwrap();
+                let (frame, done) =
+                    next_frame(state_lock.lock().unwrap(), &dirty_cond, UPDATE_DELAY);
+                if !frame.is_empty() {
+                    let mut out = io::stdout();
+                    out.write_all(&frame).unwrap();
                     out.flush().unwrap();
+                }
+                if done {
                     break;
                 }
-
-                // Delay a little bit in case more display updates come in.
-                // We know .dirty will only ever be cleared below, so we
-                // can drop the lock here while we sleep.
-                std::thread::sleep(UPDATE_DELAY);
-
-                let cols = get_cols();
-                let frame = state_lock.lock().unwrap().take_frame(cols);
-                let mut out = std::io::stdout();
-                out.write_all(&frame).unwrap();
-                out.flush().unwrap();
             }
         });
 
@@ -94,6 +72,29 @@ impl ConsoleProgress {
             outputs: (0..slots).map(|_| Mutex::new(Tail::new())).collect(),
             thread: Some(thread),
         }
+    }
+}
+
+/// Refresh idle timers periodically. Coalesce rapid changes for one fixed
+/// interval, but let cleanup wake either wait immediately.
+fn next_frame(
+    state: MutexGuard<'_, FancyState>,
+    changed: &Condvar,
+    delay: Duration,
+) -> (Vec<u8>, bool) {
+    let (mut state, _) = changed
+        .wait_timeout_while(state, TIMEOUT_DELAY, |s| !s.done && !s.dirty)
+        .unwrap();
+    if state.dirty && !state.done {
+        (state, _) = changed
+            .wait_timeout_while(state, delay, |s| !s.done)
+            .unwrap();
+    }
+    if state.done {
+        // Flush failures and erase any live bar without drawing another one.
+        (std::mem::take(&mut state.pending), true)
+    } else {
+        (state.take_frame(get_cols()), false)
     }
 }
 
@@ -184,8 +185,10 @@ impl FancyState {
     }
 
     fn dirty(&mut self) {
-        self.dirty = true;
-        self.dirty_cond.notify_one();
+        if !self.dirty {
+            self.dirty = true;
+            self.dirty_cond.notify_one();
+        }
     }
 
     fn task_started(&mut self, id: usize, cmd: &str) {
@@ -227,7 +230,7 @@ impl FancyState {
 
     fn cleanup(&mut self) {
         self.done = true;
-        self.dirty(); // let thread print final time
+        self.dirty_cond.notify_one();
     }
 
     /// Build the next progress frame and hand it back so the caller can write
@@ -407,6 +410,39 @@ fn get_cols() -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cleanup_wakes_a_pending_refresh_and_flushes_failures_once() {
+        for live_bar in [false, true] {
+            let state = Mutex::new(FancyState::new(1));
+            let mut guard = state.lock().unwrap();
+            let changed = Arc::clone(&guard.dirty_cond);
+            guard.task_started(0, "cargo test");
+            if live_bar {
+                guard.take_frame(80);
+            }
+            let mut tail = Tail::new();
+            tail.push(b"test output");
+            guard.task_finished(0, "cargo test", false, Some(101), Some(tail));
+
+            // Holding the lock until the wait starts makes cleanup race-free.
+            // Use a long delay so the test doesn't depend on a 50 ms deadline.
+            std::thread::scope(|scope| {
+                scope.spawn(|| state.lock().unwrap().cleanup());
+                let start = Instant::now();
+                let (frame, done) = next_frame(guard, &changed, Duration::from_secs(10));
+                assert!(start.elapsed() < Duration::from_secs(5));
+                assert!(done);
+                let mut expected = Vec::new();
+                if live_bar {
+                    expected.extend_from_slice(CLEAR_FRAME);
+                }
+                expected.extend_from_slice(b"failed: cargo test (exit 101)\ntest output\n");
+                assert_eq!(frame, expected);
+                assert!(state.lock().unwrap().pending.is_empty());
+            });
+        }
+    }
 
     #[test]
     fn status_fits_the_space_left_after_counting() {

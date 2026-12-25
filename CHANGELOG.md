@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 ### Fixed
+- Short commands on a terminal no longer wait for the progress bar's 50 ms refresh delay before printing the final summary.
 - Live progress no longer leaves old lines behind in narrow terminals. As the window shrinks, cargo-q shortens the bar, hides it, then shows only the completed and total counts in the status line. If even those counts do not fit, live updates pause until the window widens. Failures and the final summary still print.
 
 ## [0.8.0] - 2026-12-13
