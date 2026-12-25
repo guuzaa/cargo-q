@@ -15,10 +15,19 @@ use std::sync::OnceLock;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::process;
 
-/// Cargo's built-in subcommands, plus `clippy` and `fmt`, which every Rust
-/// toolchain ships as separate `cargo-*` binaries. Checking these first keeps
-/// the common case spawn-free.
-const WELL_KNOWN: &[&str] = &[
+// Keep the public list and the compiler's string match in sync. Matching
+// literals lets it skip names of the wrong length without scanning the list.
+macro_rules! well_known {
+    ($($name:literal),+ $(,)?) => {
+        const WELL_KNOWN: &[&str] = &[$($name),+];
+
+        fn is_well_known(name: &str) -> bool {
+            matches!(name, $($name)|+)
+        }
+    };
+}
+
+well_known![
     "add",
     "bench",
     "build",
@@ -128,7 +137,7 @@ impl Subcommands {
         let Some(name) = name.to_str() else {
             return Some(false);
         };
-        if WELL_KNOWN.contains(&name) {
+        if is_well_known(name) {
             return Some(true);
         }
         self.discovered

@@ -34,7 +34,7 @@ pub(super) fn inspect(argv: Vec<OsString>, known: &Subcommands) -> String {
         Ok(Outcome::Run(cli)) => {
             result.options = cli.given_options().collect();
             result.settings = cli.options();
-            match cli.routines_with(known) {
+            match cli.into_routines_with(known) {
                 Ok(commands) => {
                     (result.settings, result.warning) = result.settings.supported();
                     result.plan = Some(cargo_q::plan(&commands, result.settings));

@@ -5,16 +5,19 @@ mod words;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::process::{self, Termination};
 use crate::subcommand::Subcommands;
+use std::borrow::Cow;
 use std::ffi::{OsStr, OsString};
 use std::fmt;
 #[cfg(not(target_arch = "wasm32"))]
 use std::io;
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::Arc;
 
 /// A Cargo subcommand and its arguments, kept in their native OS encoding.
 #[derive(Debug, Default, Clone)]
 pub struct Routine {
     #[cfg(not(target_arch = "wasm32"))]
-    bin: OsString,
+    bin: Arc<OsString>,
     name: OsString,
     args: Vec<OsString>,
 }
@@ -35,15 +38,6 @@ impl fmt::Display for Routine {
 }
 
 impl Routine {
-    fn new(name: OsString, args: Vec<OsString>) -> Self {
-        Self {
-            #[cfg(not(target_arch = "wasm32"))]
-            bin: process::cargo_bin(),
-            name,
-            args,
-        }
-    }
-
     /// The name of the cargo subcommand.
     #[must_use]
     pub fn name(&self) -> &OsStr {
@@ -92,11 +86,36 @@ impl Routine {
         I: IntoIterator<Item = S>,
         S: AsRef<OsStr>,
     {
-        let mut routines: Vec<Routine> = vec![];
+        Self::parse(
+            tokens
+                .into_iter()
+                .map(|token| words::split(Cow::Borrowed(token.as_ref()))),
+            known,
+        )
+    }
 
+    pub(crate) fn parse_owned(
+        tokens: Vec<OsString>,
+        known: &Subcommands,
+    ) -> Result<Vec<Self>, String> {
+        Self::parse(
+            tokens
+                .into_iter()
+                .map(|token| words::split(Cow::Owned(token))),
+            known,
+        )
+    }
+
+    fn parse(
+        tokens: impl Iterator<Item = Result<(OsString, Vec<OsString>), String>>,
+        known: &Subcommands,
+    ) -> Result<Vec<Self>, String> {
+        let mut routines: Vec<Routine> = Vec::new();
+        // All commands in a single invocation use the same Cargo executable.
+        #[cfg(not(target_arch = "wasm32"))]
+        let bin = Arc::new(process::cargo_bin());
         for token in tokens {
-            let (name, args) = words::split(token.as_ref())?;
-
+            let (name, args) = token?;
             if name.as_encoded_bytes().starts_with(b"-") {
                 match routines.last_mut() {
                     Some(routine) => {
@@ -115,7 +134,12 @@ impl Routine {
                 }
             } else {
                 Self::check_subcommand(&name, &args, &routines, known)?;
-                routines.push(Self::new(name, args));
+                routines.push(Self {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    bin: Arc::clone(&bin),
+                    name,
+                    args,
+                });
             }
         }
 
@@ -212,7 +236,7 @@ impl Routine {
         output_cb: impl FnMut(&[u8]),
     ) -> io::Result<Termination> {
         process::run_command(
-            &self.bin,
+            self.bin.as_os_str(),
             std::iter::once(self.name.as_os_str()).chain(self.args.iter().map(OsString::as_os_str)),
             verbose,
             color,

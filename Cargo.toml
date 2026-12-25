@@ -13,9 +13,6 @@ repository = "https://github.com/guuzaa/cargo-q"
 exclude = [".github", ".vscode", ".gitignore", "CHANGELOG.md", "page", "tests"]
 documentation = "https://docs.rs/cargo-q"
 
-[dependencies]
-lexopt = "0.3.2"
-
 # The wasm32 build has no processes to spawn and no signals to catch, so it
 # leaves out the crates that need them.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -37,3 +34,7 @@ opt-level = 2
 lto = "thin"
 strip = "symbols"
 codegen-units = 1
+
+[[bench]]
+name = "parse"
+harness = false

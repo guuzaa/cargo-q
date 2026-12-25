@@ -11,7 +11,7 @@ fn os_args(args: &[&str]) -> Vec<OsString> {
 
 /// What the arguments ask cargo-q to do.
 fn parse_outcome(args: &[&str]) -> Outcome {
-    Cli::parse_from(&os_args(args)).expect("the arguments parse")
+    Cli::parse_from(os_args(args)).expect("the arguments parse")
 }
 
 /// The parsed command line.
@@ -24,7 +24,7 @@ fn parse_args(args: &[&str]) -> Cli {
 
 /// The error the arguments are rejected with.
 fn parse_error(args: &[&str]) -> ParseError {
-    Cli::parse_from(&os_args(args)).expect_err("the arguments are rejected")
+    Cli::parse_from(os_args(args)).expect_err("the arguments are rejected")
 }
 
 #[test]
@@ -366,4 +366,91 @@ fn parse_full_argv_with_explicit_subcommands() {
 fn parse_full_argv_returns_diagnostics_without_exiting() {
     let error = Cli::try_parse_from(os_args(&["cargo-q", "--repeat", "0", "check"])).unwrap_err();
     assert!(error.contains("at least one round"), "{error}");
+}
+
+#[test]
+fn clustered_options_keep_the_original_token_and_error_order() {
+    let Outcome::Run(cli) = Cli::try_parse_from(["cargo-q", "-vx=1", "check"]).unwrap() else {
+        panic!("expected commands");
+    };
+    assert!(cli.verbose());
+    let error = cli
+        .into_routines_with(&Subcommands::with_names(&[]))
+        .unwrap_err();
+    assert_eq!(
+        error,
+        "unexpected argument '-vx=1': a command must come first"
+    );
+
+    let error = Cli::try_parse_from(["cargo-q", "-kn=a=b", "check"]).unwrap_err();
+    assert!(error.contains("unexpected value 'a=b' for '-n'"), "{error}");
+    assert!(
+        error.contains("Usage: cargo-q --keep-going --dry-run <COMMANDS>..."),
+        "{error}"
+    );
+    assert!(matches!(
+        Cli::try_parse_from(["cargo-q", "-vh=1"]),
+        Ok(Outcome::Help(Help::Short))
+    ));
+}
+
+#[test]
+fn repeat_looks_at_the_first_option_of_the_next_token() {
+    for next in ["--", "-vx", "--no-fancy=1", "--repeat=2"] {
+        let error = Cli::try_parse_from(["cargo-q", "--repeat", next, "check"]).unwrap_err();
+        assert!(error.contains("a value is required"), "{next}: {error}");
+    }
+    let error = Cli::try_parse_from(["cargo-q", "--repeat=3", "--repeat="]).unwrap_err();
+    assert!(error.contains("cannot be used multiple times"), "{error}");
+}
+
+#[test]
+fn owned_and_borrowed_commands_keep_the_same_boundaries() {
+    let argv = [
+        "cargo",
+        "q",
+        "-kn",
+        "--repeat=3",
+        "--",
+        "build",
+        "--features=one two=three",
+        "--target-dir=项目 文件",
+        "nextest\u{3000}run --filter='测试 测试' ''",
+    ];
+    let Outcome::Run(cli) = Cli::try_parse_from(argv).unwrap() else {
+        panic!("expected commands");
+    };
+    let known = Subcommands::with_names(&["nextest"]);
+    let borrowed = cli.routines_with(&known).unwrap();
+    let owned = cli.into_routines_with(&known).unwrap();
+    for commands in [borrowed, owned] {
+        assert_eq!(commands.len(), 2);
+        assert_eq!(commands[0].name(), "build");
+        assert_eq!(
+            commands[0].args(),
+            ["--features=one two=three", "--target-dir=项目 文件"]
+        );
+        assert_eq!(commands[1].name(), "nextest");
+        assert_eq!(commands[1].args(), ["run", "--filter=测试 测试", ""]);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn owned_arguments_preserve_non_utf8_bytes_and_spaces() {
+    use std::os::unix::ffi::OsStringExt;
+
+    let arg = OsString::from_vec(b"--path=one \xff two".to_vec());
+    let argv = [
+        OsString::from("cargo-q"),
+        OsString::from("run"),
+        arg.clone(),
+    ];
+    let Outcome::Run(cli) = Cli::try_parse_from(argv).unwrap() else {
+        panic!("expected commands");
+    };
+    let commands = cli
+        .into_routines_with(&Subcommands::with_names(&[]))
+        .unwrap();
+    assert_eq!(commands[0].args(), [arg]);
 }

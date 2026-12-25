@@ -17,8 +17,6 @@ use crate::options::Options;
 use crate::process::{self, Termination};
 use crate::routine::Routine;
 use crate::subcommand::Subcommands;
-use lexopt::prelude::*;
-use lexopt::{Arg, Parser};
 use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::fmt::Write;
@@ -102,7 +100,7 @@ impl Cli {
         argv: impl IntoIterator<Item = impl Into<OsString>>,
     ) -> Result<Outcome, String> {
         let args = Self::command_line(argv.into_iter().map(Into::into));
-        Self::parse_from(&args).map_err(|err| err.message())
+        Self::parse_from(args).map_err(|err| err.message())
     }
 
     /// The options as requested, before applying [`Options::supported`].
@@ -130,6 +128,12 @@ impl Cli {
         Routine::parse_many_with(&self.commands, known)
     }
 
+    /// Split commands like [`Self::routines_with`], reusing owned arguments
+    /// when the command line is no longer needed.
+    pub fn into_routines_with(self, known: &Subcommands) -> Result<Vec<Routine>, String> {
+        Routine::parse_owned(self.commands, known)
+    }
+
     /// The command line without the program name and without the "q" that
     /// names the cargo subcommand.
     ///
@@ -145,68 +149,74 @@ impl Cli {
     }
 
     /// Parse the arguments that follow the program name.
-    fn parse_from(args: &[OsString]) -> Result<Outcome, ParseError> {
+    fn parse_from(mut args: Vec<OsString>) -> Result<Outcome, ParseError> {
         let mut cli = Self::default();
-
         let mut index = 0;
-        while index < args.len() {
-            let arg = &args[index];
-
+        'options: while let Some(arg) = args.get(index) {
+            if !arg.as_encoded_bytes().starts_with(b"-") {
+                break;
+            }
             if arg == "--" {
-                // Everything after `--` belongs to cargo.
-                cli.commands.extend(args[index + 1..].iter().cloned());
+                index += 1;
                 break;
             }
 
-            // One argument at a time, so that an argument cargo-q does not
-            // know can be reported the way it was typed: `-vx` is one
-            // token, and so is `--bogus=1`.
-            let mut parser = Parser::from_args(std::iter::once(arg));
-            loop {
-                let token = match parser.next() {
-                    Ok(Some(token)) => token,
-                    Ok(None) => break,
-                    // An option that was given a value: cargo-q's options
-                    // take none, except `--repeat`, whose value is read
-                    // below. Only an option cargo-q knows can get here: an
-                    // unknown one ends the options before its value is
-                    // reached.
-                    Err(lexopt::Error::UnexpectedValue { option, value }) => {
-                        return Err(ParseError::UnexpectedValue {
-                            option,
-                            value,
-                            given: cli.flags,
-                        });
-                    }
-                    Err(err) => return Err(ParseError::Malformed(err.to_string())),
-                };
-
-                match Flag::from_token(&token) {
-                    Some(Flag::Verbose) => cli.push(Flag::Verbose)?,
-                    Some(Flag::Parallel) => cli.push(Flag::Parallel)?,
-                    Some(Flag::KeepGoing) => cli.push(Flag::KeepGoing)?,
-                    Some(Flag::DryRun) => cli.push(Flag::DryRun)?,
-                    Some(Flag::NoFancy) => cli.push(Flag::NoFancy)?,
-                    Some(Flag::Repeat) => {
-                        let value = repeat_value(&mut parser, args, &mut index)?;
-                        cli.set_repeat(value)?;
-                    }
-                    Some(Flag::Help(help)) => return Ok(Outcome::Help(help)),
-                    Some(Flag::Version) => return Ok(Outcome::Version),
-                    // A command, or an option cargo-q does not know: either
-                    // way the commands start here. Everything from the first
-                    // command on belongs to cargo, not to cargo-q.
+            // Only option names are ASCII. Keep the original token intact for
+            // Cargo if any part of a cluster (e.g. -vx) is unknown.
+            let text = arg.to_string_lossy();
+            let (name, value) = split_option(&text);
+            let Some((first, rest)) = Flag::first(name) else {
+                break;
+            };
+            // Only --repeat takes a value, and it has no short form.
+            if first == Flag::Repeat {
+                let count = match value {
+                    Some(value) => OsStr::new(value),
                     None => {
-                        cli.commands.extend(args[index..].iter().cloned());
-                        return Ok(Outcome::Run(Self::checked(cli)?));
+                        index += 1;
+                        args.get(index)
+                            .map(OsString::as_os_str)
+                            .filter(|arg| is_repeat_value(arg))
+                            .ok_or(ParseError::MissingValue {
+                                option: Flag::Repeat,
+                            })?
                     }
-                }
+                };
+                cli.set_repeat(count)?;
+                index += 1;
+                continue;
             }
 
+            for flag in std::iter::once(Some(first)).chain(rest.bytes().map(Flag::short)) {
+                match flag {
+                    Some(Flag::Help(help)) => return Ok(Outcome::Help(help)),
+                    Some(Flag::Version) => return Ok(Outcome::Version),
+                    Some(flag) => cli.push(flag)?,
+                    None => break 'options,
+                }
+            }
+            if let Some(value) = value {
+                let option = if name.starts_with("--") {
+                    name.to_owned()
+                } else {
+                    format!("-{}", &name[name.len() - 1..])
+                };
+                return Err(ParseError::UnexpectedValue {
+                    option,
+                    value: value.into(),
+                    given: cli.flags,
+                });
+            }
             index += 1;
         }
 
-        Ok(Outcome::Run(Self::checked(cli)?))
+        if index == args.len() {
+            return Err(ParseError::NoCommand { given: cli.flags });
+        }
+        // Reuse the argv storage, including the strings of all Cargo arguments.
+        args.drain(..index);
+        cli.commands = args;
+        Ok(Outcome::Run(cli))
     }
 
     /// Check that an option does not clash with one that was given before.
@@ -229,44 +239,29 @@ impl Cli {
         Ok(())
     }
 
-    /// Record an option that was checked.
-    fn record(&mut self, flag: Flag) {
-        self.flags.push(flag);
-    }
-
     /// Record an option, and check that it does not clash with one that was
     /// given before.
     fn push(&mut self, flag: Flag) -> Result<(), ParseError> {
         self.check(flag)?;
-        self.record(flag);
+        self.flags.push(flag);
         Ok(())
     }
 
     /// Record the round count `--repeat` asks for.
-    fn set_repeat(&mut self, value: OsString) -> Result<(), ParseError> {
+    fn set_repeat(&mut self, value: &OsStr) -> Result<(), ParseError> {
         // The option is looked up before its value is judged: an option
         // that is given twice is reported before its second value is
         // looked at.
         self.check(Flag::Repeat)?;
 
-        let count = repeat_count(&value).map_err(|reason| ParseError::InvalidValue {
+        let count = repeat_count(value).map_err(|reason| ParseError::InvalidValue {
             option: Flag::Repeat,
-            value,
+            value: value.to_owned(),
             reason,
         })?;
-        self.record(Flag::Repeat);
+        self.flags.push(Flag::Repeat);
         self.repeat = Some(count);
         Ok(())
-    }
-
-    /// The parsed command line.
-    ///
-    /// There must be a command to run: the options alone are not enough.
-    fn checked(cli: Self) -> Result<Self, ParseError> {
-        if cli.commands.is_empty() {
-            return Err(ParseError::NoCommand { given: cli.flags });
-        }
-        Ok(cli)
     }
 
     /// Parse-and-run entry point.
@@ -282,14 +277,15 @@ impl Cli {
             return Ok(Termination::Interrupted);
         }
 
-        let routines = match self.routines_with(&Subcommands::new()) {
+        let options = self.options();
+        let routines = match self.into_routines_with(&Subcommands::new()) {
             Ok(routines) => routines,
             // A signal that arrives while names are being resolved must not
             // surface as a misleading parse error.
             Err(_) if process::was_interrupted() => return Ok(Termination::Interrupted),
             Err(e) => return Err(io::Error::new(io::ErrorKind::InvalidInput, e)),
         };
-        Executor::new(routines, self.options()).execute()
+        Executor::new(routines, options).execute()
     }
 }
 
@@ -319,19 +315,35 @@ enum Flag {
 }
 
 impl Flag {
-    /// The option a token names, if it is one of cargo-q's.
-    fn from_token(token: &Arg<'_>) -> Option<Self> {
-        match token {
-            Short('v') | Long("verbose") => Some(Flag::Verbose),
-            Short('p') | Long("parallel") => Some(Flag::Parallel),
-            Short('k') | Long("keep-going") => Some(Flag::KeepGoing),
-            Short('n') | Long("dry-run") => Some(Flag::DryRun),
-            Long("no-fancy") => Some(Flag::NoFancy),
-            Long("repeat") => Some(Flag::Repeat),
-            Short('h') => Some(Flag::Help(Help::Short)),
-            Long("help") => Some(Flag::Help(Help::Long)),
-            Short('V') | Long("version") => Some(Flag::Version),
-            Short(_) | Long(_) | Value(_) => None,
+    /// Read a long option or the first short option and its cluster suffix.
+    fn first(name: &str) -> Option<(Self, &str)> {
+        let flag = match name {
+            "--verbose" => Self::Verbose,
+            "--parallel" => Self::Parallel,
+            "--keep-going" => Self::KeepGoing,
+            "--dry-run" => Self::DryRun,
+            "--no-fancy" => Self::NoFancy,
+            "--repeat" => Self::Repeat,
+            "--help" => Self::Help(Help::Long),
+            "--version" => Self::Version,
+            _ => {
+                let shorts = name.strip_prefix('-')?;
+                let flag = Self::short(*shorts.as_bytes().first()?)?;
+                return Some((flag, &shorts[1..]));
+            }
+        };
+        Some((flag, ""))
+    }
+
+    fn short(byte: u8) -> Option<Self> {
+        match byte {
+            b'v' => Some(Self::Verbose),
+            b'p' => Some(Self::Parallel),
+            b'k' => Some(Self::KeepGoing),
+            b'n' => Some(Self::DryRun),
+            b'h' => Some(Self::Help(Help::Short)),
+            b'V' => Some(Self::Version),
+            _ => None,
         }
     }
 
@@ -416,8 +428,6 @@ enum ParseError {
     },
     /// No cargo command was given.
     NoCommand { given: Vec<Flag> },
-    /// The command line is not something the parser understands.
-    Malformed(String),
 }
 
 impl ParseError {
@@ -470,9 +480,6 @@ impl ParseError {
                 "the following required arguments were not provided:\n  <COMMANDS>...".to_string(),
                 Some(usage_line(given)),
             ),
-            // lexopt's own message is already a sentence: no `error:` prefix
-            // and no usage line.
-            ParseError::Malformed(message) => return message.clone(),
         };
 
         let mut text = format!("error: {message}\n\n");
@@ -514,24 +521,10 @@ fn repeat_count(value: &OsStr) -> Result<u32, String> {
     u32::try_from(count).map_err(|_| format!("`{text}` is more rounds than a run can count"))
 }
 
-/// The value of `--repeat`, written either with `=` or as the following
-/// argument.
-fn repeat_value(
-    parser: &mut Parser,
-    args: &[OsString],
-    index: &mut usize,
-) -> Result<OsString, ParseError> {
-    match parser.value() {
-        Ok(value) => Ok(value),
-        Err(_) => match args.get(*index + 1) {
-            Some(next) if is_repeat_value(next) => {
-                *index += 1;
-                Ok(next.clone())
-            }
-            _ => Err(ParseError::MissingValue {
-                option: Flag::Repeat,
-            }),
-        },
+fn split_option(text: &str) -> (&str, Option<&str>) {
+    match text.split_once('=') {
+        Some((name, value)) => (name, Some(value)),
+        None => (text, None),
     }
 }
 
@@ -543,13 +536,10 @@ fn repeat_value(
 /// are: `--repeat --bogus` counts the rounds of a command called
 /// `--bogus`.
 fn is_repeat_value(arg: &OsStr) -> bool {
-    if arg == "--" {
-        return false;
+    if !arg.as_encoded_bytes().starts_with(b"-") {
+        return true;
     }
-
-    let mut parser = Parser::from_args(std::iter::once(arg.to_os_string()));
-    match parser.next() {
-        Ok(Some(token)) => Flag::from_token(&token).is_none(),
-        _ => true,
-    }
+    let text = arg.to_string_lossy();
+    let (name, _) = split_option(&text);
+    arg != "--" && Flag::first(name).is_none()
 }

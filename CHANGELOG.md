@@ -1,6 +1,10 @@
 # Changelog
 
 ## [Unreleased]
+### Changed
+- Command-line parsing reuses the original arguments and scans long attached values only up to the first `=`. The CLI and WebAssembly playground now use `Cli::into_routines_with`. Library callers can still use `Cli::routines_with` to keep the parsed command line for another lookup.
+- The option parser no longer depends on lexopt.
+
 ### Fixed
 - Short commands on a terminal no longer wait for the progress bar's 50 ms refresh delay before printing the final summary.
 - Live progress no longer leaves old lines behind in narrow terminals. As the window shrinks, cargo-q shortens the bar, hides it, then shows only the completed and total counts in the status line. If even those counts do not fit, live updates pause until the window widens. Failures and the final summary still print.
