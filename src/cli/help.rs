@@ -47,6 +47,7 @@ Options:
   -p, --parallel    Run all commands at once instead of one after another (experimental)
   -k, --keep-going  Keep running the remaining commands after one fails
   -n, --dry-run     Print the commands that would run, without running them
+      --strict      Reject likely argument/command collisions
       --no-fancy    Print plain output, without the overprinting status display
       --repeat <N>  Run the whole list of commands this many times
   -h, --help        Print help (see more with '--help')
@@ -62,7 +63,7 @@ Arguments:
   <COMMANDS>...
           Commands to execute
 
-          A token that does not start with `-` starts a new command; `-` tokens are arguments to the preceding one:
+          A bare word starts a new command. Flags and a standalone `q` belong to the preceding command.
 
           check test, build -r test --no-run
 
@@ -96,6 +97,11 @@ Options:
           Print the commands that would run, without running them
 
           Shows how a command line was split, since a bare token can be read as a new command rather than an argument.
+
+      --strict
+          Reject likely argument/command collisions before running anything.
+          By default a command after a trailing `--` or a common value flag like
+          `--features` triggers a warning. Use "run -- clean" or build --features=test.
 
       --no-fancy
           Print plain output, without the overprinting status display

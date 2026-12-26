@@ -50,10 +50,39 @@ impl Routine {
         &self.args
     }
 
+    /// Likely argument/command collisions in an already split list.
+    ///
+    /// The CLI warns by default and rejects the first such split with
+    /// `--strict`. This deliberately covers only common value flags and a
+    /// trailing `--`. Cargo aliases and plugins can have arbitrary syntax.
+    pub fn ambiguities(routines: &[Self]) -> impl Iterator<Item = String> + '_ {
+        routines.windows(2).filter_map(|pair| {
+            let (previous, next) = (&pair[0], &pair[1]);
+            let flag = previous.args.last()?.to_str()?;
+            let name = next.name.to_string_lossy();
+            let hint = match flag {
+                "--" => {
+                    let mut args = previous.args.clone();
+                    args.push(next.name.clone());
+                    format!("group the command as {}", previous.as_group(&args))
+                }
+                "--features" | "-F" | "--package" | "-p" | "--bin" | "--test"
+                | "--bench" | "--example" | "--profile" | "--target" | "--target-dir"
+                | "--manifest-path" | "--jobs" | "-j" => {
+                    format!("use {flag}={}", shell_quote(&name))
+                }
+                _ => return None,
+            };
+            Some(format!(
+                "'{name}' after '{flag}' starts a separate cargo command\nhelp: to pass it as an argument, {hint}"
+            ))
+        })
+    }
+
     /// Parse one or more routines from command-line tokens.
     ///
-    /// A token that does not start with `-` starts a new command. Subsequent
-    /// tokens that start with `-` are arguments to that command.
+    /// A bare word starts a new command. Tokens starting with `-` and
+    /// the standalone word `q` are arguments to the preceding command.
     ///
     /// A bare token is only accepted as a new command when cargo knows a
     /// subcommand by that name. Anything else is most likely an argument the
@@ -116,7 +145,7 @@ impl Routine {
         let bin = Arc::new(process::cargo_bin());
         for token in tokens {
             let (name, args) = token?;
-            if name.as_encoded_bytes().starts_with(b"-") {
+            if name.as_encoded_bytes().starts_with(b"-") || (name == "q" && args.is_empty()) {
                 match routines.last_mut() {
                     Some(routine) => {
                         routine.args.push(name);

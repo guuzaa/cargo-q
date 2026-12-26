@@ -30,15 +30,15 @@ failure's own code reaches the shell (101 from `cargo test`, 130 on Ctrl-C).
 
 - A token that starts with `-` is an argument of the command before it:
   `cargo q build -r test --no-run` is `cargo build -r`, then `cargo test --no-run`.
-- Every bare token starts a new command, even when it was meant to be an
+- A bare token starts a new command (except standalone `q` after a command), even when it was meant to be an
   argument: `cargo q build --features test` is `cargo build --features`, then
-  `cargo test`. That split is silent, so check it when in doubt:
+  `cargo test`. This split warns by default. Use `--strict` to reject it or preview it:
   `cargo q -n build --features test` prints the commands and runs nothing.
 - An argument that does not start with `-` needs quoting or `=`:
   `cargo q "build --features f1"`, `cargo q build --features=f1`.
 - A bare token that names no Cargo subcommand is an error:
   `error: 'feature1' is not a cargo subcommand`.
-- cargo-q's own options (`-v`, `-p`, `-k`, `-n`, `--no-fancy`, `--repeat N`)
+- cargo-q's own options (`-v`, `-p`, `-k`, `-n`, `--no-fancy`, `--strict`, `--repeat N`)
   count only before the first command. `--repeat` and `--parallel` conflict.
 - At least one command is required; `cargo q` alone exits 2.
 

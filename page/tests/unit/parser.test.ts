@@ -86,3 +86,16 @@ describe("cargo-q's parser", () => {
     expect(parser.version).toMatch(/^\d+\.\d+\.\d+/);
   });
 });
+
+it('uses the native split diagnostics and preserves a literal q', async () => {
+  const parser = await buildParser();
+  const args = ['run', '--', 'clean'];
+  const preview = parser.inspect(['cargo', 'q', '-vpn', ...args]);
+  expect(preview.warning).toContain('"run -- clean"');
+  expect(preview.warning).toContain('running quietly');
+  const rejected = parser.inspect(['cargo', 'q', '--strict', ...args]);
+  expect(rejected.exitCode).toBe(1);
+  expect(rejected.plan).toBeNull();
+  const literal = parser.inspect(['cargo', 'q', 'run', '--', 'q']);
+  expect(literal.commands).toEqual([{ name: 'run', args: ['--', 'q'] }]);
+});

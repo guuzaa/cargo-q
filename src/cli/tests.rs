@@ -142,14 +142,46 @@ fn the_cargo_subcommand_name_is_dropped() {
     assert_eq!(args, ["build"].map(OsString::from));
 }
 
-/// Every "q" is dropped, not only the one that names the subcommand.
 #[test]
-fn every_q_is_dropped() {
-    let args = Cli::command_line(os_args(&["cargo-q", "q", "build", "q"]));
-    assert_eq!(args, ["build"].map(OsString::from));
+fn only_the_leading_subcommand_marker_is_removed() {
+    let known = Subcommands::with_names(&[]);
+    for argv in [
+        vec!["cargo-q", "q", "run", "--", "q"],
+        vec!["cargo-q", "run", "--", "q"],
+    ] {
+        let Outcome::Run(cli) = Cli::try_parse_from(argv).unwrap() else {
+            panic!()
+        };
+        let routines = cli.into_routines_with(&known).unwrap();
+        assert_eq!(routines.len(), 1);
+        assert_eq!(routines[0].args(), ["--", "q"]);
+    }
+    let cli = parse_args(&["q"]);
+    assert!(cli.routines_with(&known).is_err());
+}
 
-    let args = Cli::command_line(os_args(&["cargo-q", "build", "q"]));
-    assert_eq!(args, ["build"].map(OsString::from));
+#[test]
+fn strict_checks_both_split_paths_without_reinterpreting_flags() {
+    let known = Subcommands::with_names(&["my-plugin"]);
+    for (flag, name) in [("--test", "build"), ("-p", "my-plugin"), ("--", "clean")] {
+        let cli = parse_args(&["--strict", "test", flag, name]);
+        assert!(cli.strict());
+        let err = cli.routines_with(&known).unwrap_err();
+        assert!(err.contains(name) && err.contains(flag), "{err}");
+        assert_eq!(cli.into_routines_with(&known).unwrap_err(), err);
+    }
+    let cli = parse_args(&[
+        "--strict",
+        "run -- clean",
+        "build",
+        "--features=test",
+        "clippy",
+        "--",
+        "-Dwarnings",
+        "test",
+    ]);
+    assert_eq!(cli.routines_with(&known).unwrap().len(), 4);
+    assert!(!parse_args(&["check", "--strict"]).strict());
 }
 
 /// A flag takes no value: `-p=1` is a mistake, not a command.

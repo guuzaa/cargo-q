@@ -35,10 +35,12 @@ cargo q -k --repeat 3 check test  # run all three rounds even after a failure
 ```
 
 Put **cargo-q options before the first command**. After that, arguments
-starting with `-` belong to the preceding command. Each bare word starts a
-new command, even if you meant it as a value.
+starting with `-` belong to the preceding command. A bare word starts a new
+command, even if you meant it as a value. One exception is a standalone
+`q` after a command. For example, `cargo q run -- q` passes `q` to the program.
 
-Use `-n` to preview the split. Here, `test` starts a second command:
+Use `-n` to preview the split. Here, `test` starts a second command.
+cargo-q warns on stderr and keeps the plan on stdout.
 
 ```bash
 cargo q -n build --features test
@@ -56,10 +58,20 @@ cargo q "build --features test"
 cargo q 'run -- "hello world" ""' check  # POSIX shell
 ```
 
+A command immediately after `--` or a common value flag such as
+`--features`, `-p` or `--test` triggers a warning. This is a heuristic.
+Use `--strict` to reject those splits before any command starts.
+
+```bash
+cargo q --strict run -- clean    # rejected, even with -n
+cargo q --strict "run -- clean"  # passes clean to the program
+```
+
 ## Options
 
 | Flag | Effect |
 | --- | --- |
+| `--strict` | Reject likely argument/command collisions (exit 1). |
 | `-n`, `--dry-run` | Print the commands without running them. |
 | `-k`, `--keep-going` | Continue after a failure, including later rounds. |
 | `--repeat <N>` | Run the whole list N times. Incompatible with `--parallel`. |

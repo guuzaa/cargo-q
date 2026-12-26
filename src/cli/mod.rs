@@ -68,6 +68,12 @@ impl Cli {
         self.flags.contains(&Flag::NoFancy)
     }
 
+    /// Reject likely argument/command collisions when splitting the list.
+    #[must_use]
+    pub fn strict(&self) -> bool {
+        self.flags.contains(&Flag::Strict)
+    }
+
     /// How many times the whole list runs.
     ///
     /// `None` means the list runs once, which is what every run does
@@ -125,27 +131,35 @@ impl Cli {
 
     /// Split the commands using the supplied cargo subcommand lookup.
     pub fn routines_with(&self, known: &Subcommands) -> Result<Vec<Routine>, String> {
-        Routine::parse_many_with(&self.commands, known)
+        Self::validate(
+            self.strict(),
+            Routine::parse_many_with(&self.commands, known)?,
+        )
     }
 
     /// Split commands like [`Self::routines_with`], reusing owned arguments
     /// when the command line is no longer needed.
     pub fn into_routines_with(self, known: &Subcommands) -> Result<Vec<Routine>, String> {
-        Routine::parse_owned(self.commands, known)
+        Self::validate(self.strict(), Routine::parse_owned(self.commands, known)?)
     }
 
-    /// The command line without the program name and without the "q" that
-    /// names the cargo subcommand.
-    ///
-    /// Cargo runs a subcommand as `cargo-q q ...`: it passes the name of the
-    /// subcommand along, so every "q" is removed from the command line.
+    fn validate(strict: bool, routines: Vec<Routine>) -> Result<Vec<Routine>, String> {
+        if strict {
+            if let Some(message) = Routine::ambiguities(&routines).next() {
+                return Err(format!("error: {message}"));
+            }
+        }
+        Ok(routines)
+    }
+
+    /// Cargo invokes a subcommand as `cargo-q q ...`. Only the first
+    /// argument can be that marker. Later occurrences belong to the user.
     fn command_line(args: impl IntoIterator<Item = OsString>) -> Vec<OsString> {
-        args.into_iter()
-            // Drop every "q" that names a cargo subcommand, then the
-            // program name.
-            .filter(|arg| arg != "q")
-            .skip(1)
-            .collect()
+        let mut args = args.into_iter().skip(1).peekable();
+        if args.peek().is_some_and(|arg| arg == "q") {
+            args.next();
+        }
+        args.collect()
     }
 
     /// Parse the arguments that follow the program name.
@@ -285,6 +299,9 @@ impl Cli {
             return Ok(Termination::Interrupted);
         }
         let routines = routines.map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+        for message in Routine::ambiguities(&routines) {
+            eprintln!("warning: {message}");
+        }
         Executor::new(routines, options).execute()
     }
 }
@@ -306,6 +323,7 @@ enum Flag {
     KeepGoing,
     DryRun,
     NoFancy,
+    Strict,
     /// `--repeat`, whose value is kept in `Cli::repeat`.
     Repeat,
     /// `-h` or `--help`.
@@ -323,6 +341,7 @@ impl Flag {
             "--keep-going" => Self::KeepGoing,
             "--dry-run" => Self::DryRun,
             "--no-fancy" => Self::NoFancy,
+            "--strict" => Self::Strict,
             "--repeat" => Self::Repeat,
             "--help" => Self::Help(Help::Long),
             "--version" => Self::Version,
@@ -355,6 +374,7 @@ impl Flag {
             Flag::KeepGoing => "--keep-going",
             Flag::DryRun => "--dry-run",
             Flag::NoFancy => "--no-fancy",
+            Flag::Strict => "--strict",
             Flag::Repeat => "--repeat <N>",
             Flag::Help(Help::Short) => "-h",
             Flag::Help(Help::Long) => "--help",

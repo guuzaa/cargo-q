@@ -9,7 +9,7 @@ struct Inspection {
     settings: Options,
     commands: Vec<Routine>,
     plan: Option<String>,
-    warning: Option<&'static str>,
+    warning: Option<String>,
     help: Option<&'static str>,
     version: Option<&'static str>,
     error: Option<String>,
@@ -36,7 +36,15 @@ pub(super) fn inspect(argv: Vec<OsString>, known: &Subcommands) -> String {
             result.settings = cli.options();
             match cli.into_routines_with(known) {
                 Ok(commands) => {
-                    (result.settings, result.warning) = result.settings.supported();
+                    let (settings, warning) = result.settings.supported();
+                    result.settings = settings;
+                    let mut messages: Vec<_> = Routine::ambiguities(&commands)
+                        .map(|message| format!("warning: {message}"))
+                        .collect();
+                    messages.extend(warning.map(str::to_owned));
+                    if !messages.is_empty() {
+                        result.warning = Some(messages.join("\n"));
+                    }
                     result.plan = Some(cargo_q::plan(&commands, result.settings));
                     result.commands = commands;
                 }
@@ -100,7 +108,7 @@ fn to_json(inspection: &Inspection) -> String {
         None => json.push_str("null"),
     }
     json.push_str(",\"warning\":");
-    string_or_null(&mut json, inspection.warning);
+    string_or_null(&mut json, inspection.warning.as_deref());
     json.push_str(",\"error\":");
     string_or_null(&mut json, inspection.error.as_deref());
     json.push_str(",\"help\":");

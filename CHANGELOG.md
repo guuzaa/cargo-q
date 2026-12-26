@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+### Added
+- The CLI and playground warn when a command follows a trailing `--` or a common value flag such as `--features`. Use `--strict` to reject these splits before execution (exit 1). The library exposes `Cli::strict` and `Routine::ambiguities`.
+
+### Changed
+- Only the initial Cargo subcommand marker is removed. A standalone `q` following a command now passes through as an argument, including in `cargo q run -- q`.
+
 ## [0.8.1] - 2026-12-26
 ### Changed
 - Release builds use full link-time optimization to reduce binary size.

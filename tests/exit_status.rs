@@ -756,3 +756,38 @@ fn wait_for_gone(pid: libc::pid_t, timeout: std::time::Duration) -> bool {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
 }
+
+#[test]
+fn ambiguity_warnings_leave_the_plan_on_stdout() {
+    let output = cargo_q_output(&[
+        "q",
+        "-n",
+        "build",
+        "--features",
+        "test",
+        "run",
+        "--",
+        "clean",
+    ]);
+    assert!(output.status.success());
+    let warnings = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(warnings.matches("warning:").count(), 2);
+    assert!(warnings.contains("--features=test"));
+    assert!(warnings.contains("\"run -- clean\""));
+    assert_eq!(output.stdout, b"4 command(s), sequentially:\n  cargo build --features\n  cargo test\n  cargo run --\n  cargo clean\n");
+}
+
+#[test]
+fn strict_rejects_the_whole_list_before_starting() {
+    let output = cargo_q_output(&["--strict", "version", "run", "--", "check"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("error: 'check'"));
+    let output = cargo_q_output(&["q", "--strict", "-n", "run", "--", "q", "check"]);
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        output.stdout,
+        b"2 command(s), sequentially:\n  cargo run -- q\n  cargo check\n"
+    );
+}
