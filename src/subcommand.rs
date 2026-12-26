@@ -27,14 +27,19 @@ macro_rules! well_known {
     };
 }
 
+// Include Cargo's default aliases but pass their spelling through so Cargo
+// can still apply local overrides.
 well_known![
     "add",
+    "b",
     "bench",
     "build",
+    "c",
     "check",
     "clean",
     "clippy",
     "config",
+    "d",
     "doc",
     "fetch",
     "fix",
@@ -53,12 +58,15 @@ well_known![
     "package",
     "pkgid",
     "publish",
+    "r",
     "remove",
     "report",
+    "rm",
     "run",
     "rustc",
     "rustdoc",
     "search",
+    "t",
     "test",
     "tree",
     "uninstall",
@@ -89,7 +97,7 @@ impl Subcommands {
 
     /// The names cargo-q knows without asking cargo.
     ///
-    /// Cargo's built-in subcommands, plus `clippy` and `fmt`. A caller that
+    /// Cargo's built-ins and default aliases, plus `clippy` and `fmt`. A caller that
     /// cannot ask cargo can still say these are commands.
     #[must_use]
     pub fn well_known() -> &'static [&'static str] {
@@ -167,17 +175,13 @@ fn list_from_cargo(mut cargo: Command) -> Option<HashSet<String>> {
     // Force a plain listing. `CARGO_TERM_COLOR=always` (or `term.color =
     // "always"`) colorizes `cargo --list` even when stdout is a pipe, and the
     // CSI sequences would then be parsed as part of the name.
-    let output = cargo
+    cargo
         .args(["--color", "never", "--list"])
-        .env("CARGO_TERM_COLOR", "never")
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
+        .env("CARGO_TERM_COLOR", "never");
+    let stdout = process::command_listing(cargo).ok()??;
 
     Some(
-        String::from_utf8_lossy(&output.stdout)
+        String::from_utf8_lossy(&stdout)
             .lines()
             .filter(|line| line.starts_with(char::is_whitespace))
             .filter_map(|line| line.split_whitespace().next())

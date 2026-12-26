@@ -103,13 +103,13 @@ pub fn install_interrupt_handler() {
 /// would hit us as well: it is signalled on its own. The terminal's Ctrl-C
 /// reaches the whole group, so such a child may see the interrupt twice.
 fn handle_interrupt() {
+    let children = CHILDREN.lock().unwrap_or_else(PoisonError::into_inner);
     let already = INTERRUPTED.swap(true, Ordering::SeqCst);
     let signal = if already {
         Signal::Kill
     } else {
         Signal::Interrupt
     };
-    let children = CHILDREN.lock().unwrap_or_else(PoisonError::into_inner);
     for child in children.iter().copied() {
         platform::signal_child(child, signal);
     }
@@ -128,20 +128,43 @@ impl Drop for TrackedGuard {
     }
 }
 
-impl Tracked {
-    fn track(self) -> TrackedGuard {
-        CHILDREN
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(self);
-        TrackedGuard { child: self }
+/// Register the child before reading its output, including Cargo's own
+/// subcommand lookup. Dropping the command closes our copies of any writers.
+fn spawn_tracked(mut cmd: Command, own_group: bool) -> io::Result<(Child, TrackedGuard)> {
+    if own_group {
+        platform::configure_process_group(&mut cmd);
     }
+    let child = cmd.spawn()?;
+    drop(cmd);
+    let tracked = Tracked {
+        pid: child.id(),
+        own_group,
+    };
+    let mut children = CHILDREN.lock().unwrap_or_else(PoisonError::into_inner);
+    children.push(tracked);
+    // Replay a signal received between starting the child and registering it.
+    if was_interrupted() {
+        platform::signal_child(tracked, Signal::Interrupt);
+    }
+    Ok((child, TrackedGuard { child: tracked }))
+}
+
+/// Capture only stdout. Cargo warnings on stderr cannot be subcommand names.
+pub(crate) fn command_listing(mut cmd: Command) -> io::Result<Option<Vec<u8>>> {
+    if was_interrupted() {
+        return Ok(None);
+    }
+    cmd.stderr(Stdio::null());
+    let mut stdout = Vec::new();
+    let status = capture(cmd, false, |chunk| stdout.extend_from_slice(chunk))?;
+    Ok(status.success().then_some(stdout))
 }
 
 /// Run `program` with `args`, streaming merged stdout+stderr into `output_cb`.
 ///
-/// When `verbose` is set, the child inherits this process's stdio and
-/// `output_cb` is not used.
+/// Capture ends after the child exits and the buffered bytes are delivered.
+/// Descendants that keep the pipe open do not extend the capture. When
+/// `verbose` is set, the child inherits stdio and `output_cb` is not used.
 ///
 /// When `color` is set, a child writing to a pipe is told to colorize anyway:
 /// the output is captured rather than shown as it arrives, and the console
@@ -153,7 +176,7 @@ pub fn run_command(
     args: impl IntoIterator<Item = impl AsRef<OsStr>>,
     verbose: bool,
     color: bool,
-    mut output_cb: impl FnMut(&[u8]),
+    output_cb: impl FnMut(&[u8]),
 ) -> io::Result<Termination> {
     if was_interrupted() {
         return Ok(Termination::Interrupted);
@@ -162,57 +185,64 @@ pub fn run_command(
     let mut cmd = Command::new(program);
     cmd.args(args);
 
-    // A verbose child uses the tty, so it must stay in our foreground group
-    // or SIGTTIN/SIGTTOU would stop it.
-    let own_group = !verbose;
-    if own_group {
-        platform::configure_process_group(&mut cmd);
-    }
-
-    let pipe_reader = if verbose {
-        cmd.stdin(Stdio::inherit())
-            .stdout(Stdio::inherit())
-            .stderr(Stdio::inherit());
-        None
+    // Command::spawn inherits stdio by default. A verbose child also
+    // stays in the foreground group so it can read from the terminal.
+    let status = if verbose {
+        let (mut child, _guard) = spawn_tracked(cmd, false)?;
+        child.wait()?
     } else {
-        let (reader, writer) = os_pipe::pipe()?;
         if color && io::stdout().is_terminal() && std::env::var_os("CARGO_TERM_COLOR").is_none() {
             cmd.env("CARGO_TERM_COLOR", "always");
         }
-        cmd.stdin(Stdio::null())
-            .stdout(writer.try_clone()?)
-            .stderr(writer);
-        Some(reader)
+        capture(cmd, true, output_cb)?
     };
+    Ok(termination_from_status(status))
+}
 
-    let mut child = cmd.spawn()?;
-    drop(cmd); // release the writer halves held by `cmd`, or reader.read() never sees EOF
-
-    let pid = child.id();
-    let tracked = Tracked { pid, own_group };
-    let _guard = tracked.track();
-    // Deliver an interrupt that arrived before the child was tracked.
-    if was_interrupted() {
-        platform::signal_child(tracked, Signal::Interrupt);
+/// A background descendant can inherit our pipe and keep it open after
+/// Cargo exits. Watch both events so it cannot delay reaping the child.
+fn capture(
+    mut cmd: Command,
+    merge_stderr: bool,
+    mut output_cb: impl FnMut(&[u8]),
+) -> io::Result<ExitStatus> {
+    let (mut reader, writer) = os_pipe::pipe()?;
+    if merge_stderr {
+        cmd.stderr(writer.try_clone()?);
     }
-
-    if let Some(mut reader) = pipe_reader {
-        let mut buf = [0u8; 4096];
-        loop {
-            match reader.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => output_cb(&buf[..n]),
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                Err(e) => {
-                    abort_child(&mut child, pid, reader);
-                    return Err(e);
-                }
+    cmd.stdin(Stdio::null()).stdout(writer);
+    let (mut child, guard) = spawn_tracked(cmd, true)?;
+    let watch = platform::ExitWatch::new(&child);
+    let mut buf = [0u8; 16 * 1024];
+    loop {
+        let read = match watch.wait_readable(&mut child, &reader) {
+            Ok(true) => reader.read(&mut buf),
+            Ok(false) => break,
+            Err(e) => Err(e),
+        };
+        match read {
+            Ok(0) => return child.wait(),
+            Ok(n) => output_cb(&buf[..n]),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => {
+                let pid = child.id();
+                abort_child(&mut child, pid, reader);
+                return Err(e);
             }
         }
     }
 
     let status = child.wait()?;
-    Ok(termination_from_status(status))
+    drop(guard);
+    // Drain exactly the backlog at exit, even when a descendant keeps writing.
+    let mut remaining = platform::available(&reader)?;
+    while remaining > 0 {
+        let n = remaining.min(buf.len());
+        reader.read_exact(&mut buf[..n])?;
+        output_cb(&buf[..n]);
+        remaining -= n;
+    }
+    Ok(status)
 }
 
 /// Close the pipe so writers get EPIPE, then SIGKILL the group: a child that

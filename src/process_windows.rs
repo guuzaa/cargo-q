@@ -1,11 +1,16 @@
 //! The Windows side of running a child: the process group it leads, the
 //! console events it gets, and the exit code it leaves behind.
 
-use super::{Command, ExitStatus, Signal, Tracked};
-use windows_sys::Win32::Foundation::CloseHandle;
+use super::{Child, Command, ExitStatus, Signal, Tracked};
+use os_pipe::PipeReader;
+use std::io;
+use std::os::windows::io::AsRawHandle;
+use std::ptr;
+use windows_sys::Win32::Foundation::{CloseHandle, ERROR_BROKEN_PIPE, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows_sys::Win32::System::Console::{GenerateConsoleCtrlEvent, CTRL_BREAK_EVENT};
+use windows_sys::Win32::System::Pipes::PeekNamedPipe;
 use windows_sys::Win32::System::Threading::{
-    OpenProcess, TerminateProcess, CREATE_NEW_PROCESS_GROUP, PROCESS_TERMINATE,
+    OpenProcess, TerminateProcess, WaitForSingleObject, CREATE_NEW_PROCESS_GROUP, PROCESS_TERMINATE,
 };
 
 /// A Windows child has no signal to die from, so it only leaves an exit code.
@@ -43,6 +48,53 @@ pub fn signal_child(child: Tracked, signal: Signal) {
 /// Windows has no signal to interrupt a child with.
 pub fn signaled_interrupt(_status: ExitStatus) -> bool {
     false
+}
+
+pub(super) struct ExitWatch;
+
+impl ExitWatch {
+    pub(super) fn new(_child: &Child) -> Self {
+        Self
+    }
+
+    /// Anonymous pipes are synchronous. Wait on the process when the pipe is
+    /// empty so exit always wakes us, even with inherited writers.
+    pub(super) fn wait_readable(&self, child: &mut Child, reader: &PipeReader) -> io::Result<bool> {
+        let mut delay = 1;
+        loop {
+            let ready = available(reader)? > 0;
+            let timeout = if ready { 0 } else { delay };
+            // The child owns this handle for the duration of the wait.
+            match unsafe { WaitForSingleObject(child.as_raw_handle(), timeout) } {
+                WAIT_OBJECT_0 => return Ok(false),
+                WAIT_TIMEOUT if ready => return Ok(true),
+                WAIT_TIMEOUT => delay = (delay * 2).min(16),
+                _ => return Err(io::Error::last_os_error()),
+            }
+        }
+    }
+}
+
+pub(super) fn available(reader: &PipeReader) -> io::Result<usize> {
+    let mut bytes = 0;
+    // Ask only for the byte count, leaving all data in the pipe.
+    let ok = unsafe {
+        PeekNamedPipe(
+            reader.as_raw_handle(),
+            ptr::null_mut(),
+            0,
+            ptr::null_mut(),
+            &mut bytes,
+            ptr::null_mut(),
+        )
+    };
+    if ok == 0 {
+        let err = io::Error::last_os_error();
+        if err.raw_os_error() != Some(ERROR_BROKEN_PIPE as i32) {
+            return Err(err);
+        }
+    }
+    Ok(bytes as usize)
 }
 
 /// The shell a command runs in.

@@ -1,7 +1,10 @@
 //! The Unix side of running a child: the process group it leads, the signals
 //! it gets, and the exit code it leaves behind.
 
-use super::{Command, ExitStatus, Signal, Tracked};
+use super::{Child, Command, ExitStatus, Signal, Tracked};
+use os_pipe::PipeReader;
+use std::io;
+use std::os::fd::{AsRawFd, OwnedFd};
 
 /// The shell-facing exit code of a failed child. A child killed by a signal
 /// has no exit code, so follow the shell convention of `128 + signal`.
@@ -46,6 +49,107 @@ pub fn signaled_interrupt(status: ExitStatus) -> bool {
     matches!(status.signal(), Some(libc::SIGINT | libc::SIGTERM))
 }
 
+/// A pollable child exit notification. Older kernels and sandboxes can
+/// deny these, in which case we periodically check the child while idle.
+pub(super) struct ExitWatch(Option<OwnedFd>);
+
+impl ExitWatch {
+    pub(super) fn new(child: &Child) -> Self {
+        Self(exit_fd(child.id()))
+    }
+
+    /// True when a read will not block, false when the child exited.
+    pub(super) fn wait_readable(&self, child: &mut Child, reader: &PipeReader) -> io::Result<bool> {
+        let mut fds = [
+            libc::pollfd {
+                fd: reader.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: self.0.as_ref().map_or(-1, AsRawFd::as_raw_fd),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+        ];
+        loop {
+            let fallback = fds[1].fd < 0;
+            if fallback && child.try_wait()?.is_some() {
+                return Ok(false);
+            }
+            // Both descriptors stay alive throughout poll. A negative fd is ignored.
+            let timeout = if fallback { 20 } else { -1 };
+            let count = unsafe { libc::poll(fds.as_mut_ptr(), 2, timeout) };
+            if count < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if fds[1].revents & libc::POLLIN != 0 {
+                return Ok(false);
+            }
+            if fds[1].revents != 0 {
+                // A rejected watch is not proof of exit. Blocking in wait()
+                // now could deadlock a child writing to a full pipe.
+                fds[1].fd = -1;
+            }
+            if fds[0].revents != 0 {
+                return Ok(true);
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn exit_fd(pid: u32) -> Option<OwnedFd> {
+    use std::os::fd::FromRawFd;
+
+    // pidfd_open returns a new close-on-exec fd, readable on process exit.
+    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
+    (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd as _) })
+}
+
+#[cfg(target_os = "macos")]
+fn exit_fd(pid: u32) -> Option<OwnedFd> {
+    use std::os::fd::FromRawFd;
+
+    let fd = unsafe { libc::kqueue() };
+    if fd < 0 {
+        return None;
+    }
+    // Take ownership before registration so every error path closes the queue.
+    let queue = unsafe { OwnedFd::from_raw_fd(fd) };
+    let change = libc::kevent {
+        ident: pid as _,
+        filter: libc::EVFILT_PROC,
+        flags: libc::EV_ADD | libc::EV_ONESHOT,
+        fflags: libc::NOTE_EXIT,
+        data: 0,
+        udata: std::ptr::null_mut(),
+    };
+    // This private queue becomes readable only when this child exits.
+    unsafe {
+        if libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) < 0
+            || libc::kevent(fd, &change, 1, std::ptr::null_mut(), 0, std::ptr::null()) < 0
+        {
+            return None;
+        }
+    }
+    Some(queue)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn exit_fd(_pid: u32) -> Option<OwnedFd> {
+    None
+}
+
+pub(super) fn available(reader: &PipeReader) -> io::Result<usize> {
+    let mut bytes: libc::c_int = 0;
+    // FIONREAD writes one int and does not consume data.
+    if unsafe { libc::ioctl(reader.as_raw_fd(), libc::FIONREAD, &mut bytes) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(bytes as usize)
+}
+
 /// The shell a command runs in.
 #[cfg(test)]
 pub fn shell_command(script: &str) -> (&'static str, Vec<&str>) {
@@ -69,6 +173,15 @@ mod tests {
         assert_eq!(term, Termination::Success);
         let text = String::from_utf8_lossy(&output);
         assert!(text.contains("hello"), "{text:?}");
+    }
+
+    #[test]
+    fn preserves_output_larger_than_the_pipe_at_exit() {
+        let (term, output) = run_shell("head -c 262144 /dev/zero; printf final >&2; exit 7");
+        assert_eq!(term, Termination::Failure(7));
+        assert_eq!(output.len(), 262144 + 5);
+        assert!(output[..262144].iter().all(|&b| b == 0));
+        assert!(output.ends_with(b"final"));
     }
 
     #[test]

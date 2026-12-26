@@ -2,10 +2,14 @@
 
 ## [Unreleased]
 ### Changed
+- Cargo's default aliases (`b`, `c`, `d`, `r`, `rm`, `t`) no longer start an extra `cargo --list` process. The playground recognizes them too.
+- Parallel runs use the calling thread as one of the workers.
 - Command-line parsing reuses the original arguments and scans long attached values only up to the first `=`. The CLI and WebAssembly playground now use `Cli::into_routines_with`. Library callers can still use `Cli::routines_with` to keep the parsed command line for another lookup.
 - The option parser no longer depends on lexopt.
 
 ### Fixed
+- When a background process inherits the output pipe, cargo-q now reaps the direct child on exit and prints buffered diagnostics on failure. Later writes from the background process are no longer captured.
+- Interrupting subcommand discovery stops the `cargo --list` process and returns exit code 130, including during a dry run.
 - Short commands on a terminal no longer wait for the progress bar's 50 ms refresh delay before printing the final summary.
 - Live progress no longer leaves old lines behind in narrow terminals. As the window shrinks, cargo-q shortens the bar, hides it, then shows only the completed and total counts in the status line. If even those counts do not fit, live updates pause until the window widens. Failures and the final summary still print.
 

@@ -320,37 +320,94 @@ fn stalling_cargo(dir: &Path, seconds: u32) -> PathBuf {
     pid_file
 }
 
-/// A signal that arrives while cargo-q is resolving subcommand names must end
-/// in a clean `Interrupted`, not the default action and not a misleading
-/// "not a cargo subcommand" error.
-///
-/// The wrapper exits on its own, and the signal goes straight to cargo-q via
-/// `libc::kill`: `kill(1)` is known to misparse negative pids (procps on
-/// Linux), which silently sent the signal to the wrong process group and made
-/// this test fail on Linux with exit 1.
+/// Cargo's default aliases must not start a discovery process. Keep the
+/// original spelling so Cargo can still apply local configuration.
+#[cfg(unix)]
+#[test]
+fn built_in_aliases_skip_discovery() {
+    let dir = OutsidePackage::new();
+    let fake = write_script(&dir.0, "record-cargo", r#"echo "$*" >> calls"#);
+    let status = Command::new(env!("CARGO_BIN_EXE_cargo-q"))
+        .args(["check", "b", "c", "d", "r", "rm", "t"])
+        .current_dir(&dir.0)
+        .env("CARGO", fake)
+        .output()
+        .expect("run cargo-q")
+        .status;
+    assert!(status.success());
+    assert_eq!(
+        std::fs::read_to_string(dir.0.join("calls")).unwrap(),
+        "check\nb\nc\nd\nr\nrm\nt\n"
+    );
+}
+
+/// A descendant keeps both output descriptors open long after the command
+/// exits. The command's own failure and final bytes must arrive promptly.
+#[cfg(unix)]
+#[test]
+fn inherited_pipe_does_not_delay_reaping() {
+    let dir = OutsidePackage::new();
+    let fake = write_script(
+        &dir.0,
+        "background-cargo",
+        r#"
+        sleep 30 &
+        echo $! > background.pid
+        printf 'last stdout'
+        printf ' and stderr' >&2
+        exit 37
+    "#,
+    );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_cargo-q"))
+        .args(["check", "test"])
+        .current_dir(&dir.0)
+        .env("CARGO", fake)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("run cargo-q");
+
+    let pid = wait_for_pid(&dir.0.join("background.pid"));
+    let _cleanup = KillOnDrop(Some(pid));
+    let status = wait_for_exit(&mut child, std::time::Duration::from_secs(5));
+    assert_eq!(status.code(), Some(37));
+    let output = child.wait_with_output().unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        stdout.matches("last stdout and stderr").count(),
+        1,
+        "{stdout}"
+    );
+    assert!(stdout.contains("1 skipped"), "{stdout}");
+}
+
+/// Interrupting a lookup must reap the listing process even for a dry run.
+/// The signal goes to cargo-q alone, so its handler must forward it.
 #[cfg(unix)]
 #[test]
 fn interrupt_during_name_resolution_exits_interrupted() {
     let dir = OutsidePackage::new();
-    let pid_file = stalling_cargo(&dir.0, 1);
+    let pid_file = stalling_cargo(&dir.0, 30);
 
-    let child = Command::new(env!("CARGO_BIN_EXE_cargo-q"))
-        .args(["check", "some-third-party"])
+    let mut child = Command::new(env!("CARGO_BIN_EXE_cargo-q"))
+        .args(["-n", "check", "some-third-party"])
         .env("CARGO", dir.0.join("stalling-cargo"))
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
         .expect("run cargo-q");
 
-    wait_for_pid(&pid_file);
-
+    let pid = wait_for_pid(&pid_file);
+    let mut cleanup = KillOnDrop(Some(pid));
     let signalled = unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGINT) };
     assert_eq!(signalled, 0, "send SIGINT to cargo-q");
 
+    let status = wait_for_exit(&mut child, std::time::Duration::from_secs(5));
+    assert_eq!(status.code(), Some(130));
+    assert!(!process_alive(pid), "listing still running after SIGINT");
+    cleanup.0 = None;
     let output = child.wait_with_output().expect("wait for cargo-q");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(130), "{stderr}");
-    assert!(!stderr.contains("is not a cargo subcommand"), "{stderr}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
 }
 
 /// SIGTERM must take the same path as Ctrl-C: the handler kills the cargo

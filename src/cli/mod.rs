@@ -278,13 +278,13 @@ impl Cli {
         }
 
         let options = self.options();
-        let routines = match self.into_routines_with(&Subcommands::new()) {
-            Ok(routines) => routines,
-            // A signal that arrives while names are being resolved must not
-            // surface as a misleading parse error.
-            Err(_) if process::was_interrupted() => return Ok(Termination::Interrupted),
-            Err(e) => return Err(io::Error::new(io::ErrorKind::InvalidInput, e)),
-        };
+        let routines = self.into_routines_with(&Subcommands::new());
+        // Interrupted discovery may return an indeterminate lookup. Even a
+        // successful parse must not start commands or print a dry-run plan.
+        if process::was_interrupted() {
+            return Ok(Termination::Interrupted);
+        }
+        let routines = routines.map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
         Executor::new(routines, options).execute()
     }
 }

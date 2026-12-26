@@ -94,15 +94,18 @@ export function script(command: Command): Script {
   switch (name) {
     case 'fmt':
       return { duration: jitter(320), code: 0, lines: [] };
+    case 'c':
     case 'check':
     case 'clippy': {
-      const d = jitter(name === 'check' ? 900 : 1300);
+      const d = jitter(name === 'clippy' ? 1300 : 900);
       return { duration: d, code: 0, lines: [verb('Checking', `cargo-q v0.1.0 (${ROOT})`), finished('dev', d)] };
     }
+    case 'b':
     case 'build': {
       const d = jitter(release ? 2100 : 1500);
       return { duration: d, code: 0, lines: [compiling, finished(release ? 'release' : 'dev', d)] };
     }
+    case 'd':
     case 'doc': {
       const d = jitter(1200);
       return {
@@ -111,6 +114,7 @@ export function script(command: Command): Script {
         lines: [verb('Documenting', 'cargo-q v0.1.0'), finished('dev', d), verb('Generated', `${ROOT}/target/doc/hello_q/index.html`)],
       };
     }
+    case 'r':
     case 'run': {
       const d = jitter(1000);
       return {
@@ -140,6 +144,7 @@ export function script(command: Command): Script {
     case 'watch':
       // It never ends on its own: Ctrl-C is the way out.
       return { duration: Number.POSITIVE_INFINITY, code: 0, lines: [`${BOLD}[Running 'cargo check']${R}`, verb('Checking', `cargo-q v0.1.0 (${ROOT})`), `${BOLD}[Finished running. Exit status: 0]${R}`] };
+    case 't':
     case 'test':
       return args.includes('--no-run') ? testBuild() : testFailure();
     case 'nextest':

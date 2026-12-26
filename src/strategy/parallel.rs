@@ -1,4 +1,4 @@
-use super::{num_cpus, run_one, Report, Strategy};
+use super::{num_cpus, run_one, Report, Sequential, Strategy};
 use crate::options::Options;
 use crate::process::{self, Termination};
 use crate::progress::Progress;
@@ -22,27 +22,30 @@ impl Strategy for Parallel {
         progress: &Arc<dyn Progress>,
         options: Options,
     ) -> io::Result<Termination> {
-        let report = Report::default();
-        let workers = routines.len().min(num_cpus());
-        if workers == 0 {
-            return report.outcome();
+        if routines.len() <= 1 {
+            return Sequential.execute(routines, progress, options);
         }
 
+        // The caller can run one worker instead of waiting for the others.
+        let report = Report::default();
+        let workers = routines.len().min(num_cpus());
         let next = AtomicUsize::new(0);
-        std::thread::scope(|s| {
-            for _ in 0..workers {
-                s.spawn(|| loop {
-                    let i = next.fetch_add(1, Ordering::Relaxed);
-                    if i >= routines.len() {
-                        break;
-                    }
-                    if process::was_interrupted() || (!options.keep_going && report.failed()) {
-                        next.store(routines.len(), Ordering::Relaxed);
-                        break;
-                    }
-                    run_one(i, &routines[i], progress.as_ref(), options, &report);
-                });
+        let worker = || loop {
+            let i = next.fetch_add(1, Ordering::Relaxed);
+            if i >= routines.len() {
+                break;
             }
+            if process::was_interrupted() || (!options.keep_going && report.failed()) {
+                next.store(routines.len(), Ordering::Relaxed);
+                break;
+            }
+            run_one(i, &routines[i], progress.as_ref(), options, &report);
+        };
+        std::thread::scope(|s| {
+            for _ in 1..workers {
+                s.spawn(worker);
+            }
+            worker();
         });
 
         report.outcome()

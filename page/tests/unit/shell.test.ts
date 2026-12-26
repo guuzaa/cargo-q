@@ -42,6 +42,13 @@ describe('the shell', () => {
     expect(commands(page)).toEqual(['cargo fmt', 'cargo check']);
   });
 
+  it('runs built-in aliases like their full commands', async () => {
+    vi.useFakeTimers();
+    const page = makePage();
+    expect(await run(page, 'cargo q c t b')).toBe(101);
+    expect(states(page)).toEqual(['ok', 'fail', 'skipped']);
+  });
+
   it('leaves the code of the first failure behind', async () => {
     vi.useFakeTimers();
     const page = makePage();
