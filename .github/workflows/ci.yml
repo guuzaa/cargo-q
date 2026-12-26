@@ -71,3 +71,13 @@ jobs:
     - name: Run clippy on the wasm32 build
       if: matrix.os == 'ubuntu-latest'
       run: cargo clippy --target wasm32-unknown-unknown --all-targets -- -D warnings
+
+    # The macOS runner uses the MSRV. Windows-only dependencies can exceed
+    # it even when the native build and the committed lockfile both pass.
+    - name: Check Windows on Rust 1.75 with locked and fresh dependencies
+      if: matrix.os == 'macos-latest'
+      run: |
+        rustup target add x86_64-pc-windows-gnu
+        cargo check --locked --target x86_64-pc-windows-gnu
+        cargo generate-lockfile
+        cargo check --locked --target x86_64-pc-windows-gnu

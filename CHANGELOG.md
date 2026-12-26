@@ -1,7 +1,9 @@
 # Changelog
 
-## [Unreleased]
+## [0.8.1] - 2026-12-26
 ### Changed
+- Release builds use full link-time optimization to reduce binary size.
+- Updated dependencies while keeping Rust 1.75 support. Pinning `os_pipe` to 1.2.3 prevents fresh Windows installs from selecting a version of `windows-sys` that requires Rust 1.85.
 - The new cargo-q logo combines a terminal prompt with the letter `Q` on the website and in the README.
 - The shorter README includes a quick reference for flags and exit codes.
 - The landing page shows runnable examples next to the playground, makes flag examples available on touch screens, and adds a Stop button for simulated commands.
