@@ -891,3 +891,104 @@ fn repeat_keeps_the_first_status_and_limits_the_failed_round_list() {
     assert!(text.contains("Failed rounds: #2 #3 #4 #5 #6 #7 #8 #9 (+1 more)"));
     assert!(!text.contains("run(s), min "));
 }
+
+#[test]
+fn literal_q_requires_a_preceding_command() {
+    // Cargo supplies the first q. Only that marker is removed.
+    let missing = cargo_q_output(&["q"]);
+    assert_eq!(missing.status.code(), Some(2));
+    let extra = cargo_q_output(&["q", "q"]);
+    assert_eq!(extra.status.code(), Some(1));
+    assert!(extra.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&extra.stderr).contains("a command must come first"));
+
+    let output = cargo_q_output(&["q", "-n", "--strict", "test", "q", "test"]);
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        output.stdout,
+        b"2 command(s), sequentially:\n  cargo test q\n  cargo test\n"
+    );
+}
+
+#[test]
+fn strict_and_timings_reject_duplicates_and_values_before_execution() {
+    for flag in ["--strict", "--timings"] {
+        let attached = format!("{flag}=true");
+        for args in [
+            vec![flag, flag, "version"],
+            vec![&attached, "version"],
+            vec!["--repeat", flag, "version"],
+        ] {
+            let output = cargo_q_output(&args);
+            assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+            assert!(output.stdout.is_empty(), "{args:?}: {output:?}");
+        }
+    }
+}
+
+#[test]
+fn spawn_failure_stops_repeated_runs_even_with_keep_going() {
+    let dir = outside_a_package();
+    let output = Command::new(env!("CARGO_BIN_EXE_cargo-q"))
+        .current_dir(&dir.0)
+        .env("CARGO", dir.0.join("missing-cargo"))
+        .args(["--timings", "-k", "--repeat=3", "check", "test"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.contains("0 succeeded, 1 failed, 5 skipped"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("cargo test"), "{stdout}");
+    assert!(!stdout.contains("(exit "), "{stdout}");
+}
+
+#[test]
+fn first_failure_skips_the_rest_of_a_maximum_repeat() {
+    let output = cargo_q_output_in(
+        outside_a_package(),
+        &["--timings", "--repeat=4294967295", "locate-project"],
+    );
+    assert_eq!(output.status.code(), Some(101));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("[round 1/4294967295]"), "{stdout}");
+    assert!(
+        stdout.contains("Rounds: 0 passed, 1 failed, 4294967294 skipped"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("1 run(s), min "), "{stdout}");
+}
+
+#[cfg(unix)]
+#[test]
+fn large_failure_keeps_the_tail_and_releases_it_before_the_next_round() {
+    let dir = outside_a_package();
+    let fake = write_script(
+        &dir.0,
+        "large-output",
+        r#"
+        if [ -f second ]; then echo second-error >&2; exit 23; fi
+        touch second
+        echo discarded-start
+        head -c 600000 /dev/zero
+        echo first-error >&2
+        exit 19
+    "#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_cargo-q"))
+        .current_dir(&dir.0)
+        .env("CARGO", fake)
+        .args(["-k", "--repeat=2", "--timings", "check"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(19));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(stdout.matches("[... output truncated ...]").count(), 1);
+    assert!(!stdout.contains("discarded-start"));
+    assert_eq!(stdout.matches("first-error").count(), 1);
+    assert_eq!(stdout.matches("second-error").count(), 1);
+    assert!(stdout.contains("(exit 23) [round 2/2]"));
+}
