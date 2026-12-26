@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 ### Changed
+- The new cargo-q logo combines a terminal prompt with the letter `Q` on the website and in the README.
+- The shorter README includes a quick reference for flags and exit codes.
+- The landing page shows runnable examples next to the playground, makes flag examples available on touch screens, and adds a Stop button for simulated commands.
 - Cargo's default aliases (`b`, `c`, `d`, `r`, `rm`, `t`) no longer start an extra `cargo --list` process. The playground recognizes them too.
 - Parallel runs use the calling thread as one of the workers.
 - Command-line parsing reuses the original arguments and scans long attached values only up to the first `=`. The CLI and WebAssembly playground now use `Cli::into_routines_with`. Library callers can still use `Cli::routines_with` to keep the parsed command line for another lookup.

@@ -21,6 +21,7 @@ export interface PageParts {
 }
 
 export interface PageHooks {
+  busy?(running: boolean): void;
   /** A run left a code behind. */
   exit(code: number, cargoQ: boolean): void;
 }
@@ -43,6 +44,7 @@ export function connect(
     term,
     parser,
     {
+      busy: hooks.busy,
       input: (analysis) => view.input(analysis),
       run: (inspection) => view.run(inspection),
       task: (index, state, round) => view.task(index, state, round),

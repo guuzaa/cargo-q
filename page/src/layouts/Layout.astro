@@ -23,9 +23,9 @@ const image = new URL('/og.png', Astro.site ?? Astro.url);
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
-    <meta name="theme-color" content="#090807" />
+    <meta name="theme-color" content="#101012" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="preload" href="/wasm/cargo-q.wasm" as="fetch" type="application/wasm" crossorigin />
+    {canonical !== false && <link rel="preload" href="/wasm/cargo-q.wasm" as="fetch" type="application/wasm" crossorigin />}
     <meta property="og:type" content="website" />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
@@ -44,17 +44,6 @@ const image = new URL('/og.png', Astro.site ?? Astro.url);
     >
       Skip to the content
     </a>
-    <div class="backdrop" aria-hidden="true">
-      <span class="ember ember-a"></span>
-      <span class="ember ember-b"></span>
-    </div>
     <slot />
-    <script>
-      import { copyButtons, navState, reveal, spotlight } from '../scripts/motion';
-      reveal();
-      spotlight();
-      navState();
-      copyButtons();
-    </script>
   </body>
 </html>

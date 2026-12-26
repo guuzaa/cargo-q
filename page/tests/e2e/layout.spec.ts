@@ -39,7 +39,7 @@ test('on a phone the flag cards are not crushed together', async ({ page }) => {
   // when: the page opens
   await open(page);
   // then: every flag card is wide enough to read
-  const cards = page.locator(`${FLAGS} .flip`);
+  const cards = page.locator(`${FLAGS} article`);
   const count = await cards.count();
   expect(count).toBe(6);
   for (let i = 0; i < count; i += 1) {

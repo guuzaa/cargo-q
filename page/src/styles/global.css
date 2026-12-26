@@ -2,25 +2,24 @@
 @import '@fontsource-variable/jetbrains-mono';
 
 @theme static {
-  /* The warm dark of a terminal at night. */
+  /* Terminal surfaces. */
   --color-*: initial;
-  --color-ink-950: #090807;
-  --color-ink-900: #0e0c0a;
-  --color-ink-850: #14110e;
-  --color-ink-800: #1d1915;
-  --color-ink-700: #2b251e;
-  --color-ink-600: #3d352b;
+  --color-ink-950: #101012;
+  --color-ink-900: #0c0c0e;
+  --color-ink-850: #161619;
+  --color-ink-800: #1d1d21;
+  --color-ink-700: #29292e;
+  --color-ink-600: #44444a;
   /* The text on it. */
-  --color-sand-50: #faf6f0;
-  --color-sand-100: #f0e9df;
-  --color-sand-300: #c3b8a8;
-  --color-sand-500: #8b8173;
-  /* The dimmest a small text may be: 4.7:1 on ink-950. */
-  --color-sand-600: #847a6b;
+  --color-sand-50: #faf9f6;
+  --color-sand-100: #f2f1ee;
+  --color-sand-300: #c1c0c5;
+  --color-sand-500: #a4a3ab;
+  --color-sand-600: #92919b;
   /* Rust: the brand. */
   --color-rust-300: #ffb08a;
-  --color-rust-400: #ff8f5e;
-  --color-rust-500: #f26b21;
+  --color-rust-400: #ff9968;
+  --color-rust-500: #ff763e;
   --color-rust-600: #d1521a;
   --color-rust-700: #9c3a12;
   /* What a run says about itself. */
@@ -39,8 +38,7 @@
   --color-info-line: color-mix(in oklab, var(--color-info) 50%, transparent);
   /* The sand, as a fill and a border. */
   --color-sand-wash: color-mix(in oklab, var(--color-sand-50) 5%, transparent);
-  --color-sand-line: color-mix(in oklab, var(--color-sand-50) 8%, transparent);
-  --color-sand-glow: color-mix(in oklab, var(--color-sand-50) 3%, transparent);
+  --color-sand-line: color-mix(in oklab, var(--color-sand-50) 12%, transparent);
 
   --font-mono: 'JetBrains Mono Variable', ui-monospace, 'SFMono-Regular', Menlo, Consolas,
     'Liberation Mono', monospace;
@@ -57,9 +55,30 @@
   body {
     background-color: var(--color-ink-950);
     color: var(--color-sand-100);
-    font-family: var(--font-mono);
+    font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
-    overflow-x: hidden;
+  }
+  main { overflow: clip; }
+  a { transition: color 0.18s; }
+  a:hover { color: var(--color-rust-400); }
+  button:disabled { opacity: 0.6; cursor: not-allowed; }
+  section { scroll-margin-top: 2rem; }
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    font-size: clamp(1.55rem, 2.2vw, 1.85rem);
+    font-weight: 700;
+    letter-spacing: -0.04em;
+  }
+  h2 svg {
+    width: 1em;
+    height: 1em;
+    fill: none;
+    stroke: var(--color-rust-500);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
   ::selection {
     background-color: var(--color-rust-700);
@@ -75,190 +94,12 @@
   }
 }
 
-/* ------------------------------------------------------------------ */
-/* The backdrop: a dot grid lit around the pointer, and slow embers.   */
-
-.backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  overflow: hidden;
-}
-.backdrop::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-image: radial-gradient(circle, var(--color-sand-line) 1px, transparent 1.2px);
-  background-size: 22px 22px;
-  mask-image: radial-gradient(
-    520px circle at var(--mx, 50%) var(--my, 30%),
-    black 0%,
-    rgb(0 0 0 / 0.25) 45%,
-    rgb(0 0 0 / 0.08) 100%
-  );
-}
-.backdrop .ember {
-  position: absolute;
-  width: 46vmax;
-  height: 46vmax;
-  border-radius: 50%;
-  filter: blur(90px);
-  opacity: 0.16;
-  animation: drift 26s ease-in-out infinite alternate;
-}
-.backdrop .ember-a {
-  background: var(--color-rust-500);
-  top: -18vmax;
-  left: -10vmax;
-}
-.backdrop .ember-b {
-  /* Bronze: the second ember, out of the same fire as the first. */
-  background: #8a5a1a;
-  bottom: -24vmax;
-  right: -14vmax;
-  opacity: 0.1;
-  animation-duration: 32s;
-  animation-delay: -9s;
-}
-@keyframes drift {
-  to {
-    transform: translate(12vmax, 8vmax) scale(1.15);
-  }
+.wrap {
+  width: min(70rem, 100% - clamp(2rem, 9vw, 6rem));
+  margin-inline: auto;
 }
 
-/* ------------------------------------------------------------------ */
-/* The nav: a surface over the page, once the page moves under it.     */
-
-.nav-bar {
-  border: 1px solid color-mix(in oklab, var(--color-sand-50) 5%, transparent);
-  background-color: color-mix(in oklab, var(--color-ink-900) 60%, transparent);
-  backdrop-filter: blur(24px);
-  transition:
-    background-color 0.3s ease,
-    border-color 0.3s ease,
-    box-shadow 0.3s ease;
-}
-/* Once the page moves under it, the nav is a surface and says so. */
-.nav-bar[data-scrolled] {
-  background-color: color-mix(in oklab, var(--color-ink-900) 90%, transparent);
-  border-color: color-mix(in oklab, var(--color-sand-50) 9%, transparent);
-  box-shadow: 0 12px 32px -16px rgb(0 0 0 / 0.9);
-}
-
-/* ------------------------------------------------------------------ */
-/* Reveal on scroll.                                                   */
-
-/* The fade only applies where scripting is on: a browser without it
-   never sets `data-shown`, and the text is there either way. */
-@media (scripting: enabled) {
-  [data-reveal] {
-    opacity: 0;
-    transform: translateY(18px);
-    transition:
-      opacity 0.7s var(--ease-snap),
-      transform 0.7s var(--ease-snap);
-    transition-delay: calc(var(--i, 0) * 80ms);
-  }
-  [data-reveal][data-shown] {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-/* ------------------------------------------------------------------ */
-/* The title.                                                          */
-
-.title-q {
-  background: linear-gradient(120deg, var(--color-rust-300), var(--color-rust-500) 45%, var(--color-rust-600));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-/* ------------------------------------------------------------------ */
-/* The terminal window.                                                */
-
-.term-window {
-  position: relative;
-  border-radius: 14px;
-  background: linear-gradient(
-    180deg,
-    color-mix(in oklab, var(--color-ink-800) 92%, transparent),
-    color-mix(in oklab, var(--color-ink-900) 96%, transparent)
-  );
-  box-shadow:
-    0 0 0 1px var(--color-sand-line),
-    0 30px 80px -20px rgb(0 0 0 / 0.8),
-    0 0 120px -40px color-mix(in oklab, var(--color-rust-500) 35%, transparent);
-  backdrop-filter: blur(12px);
-  transition: box-shadow 0.4s ease;
-  isolation: isolate;
-}
-/* The border: a light that follows the pointer. */
-.term-window::before {
-  content: '';
-  position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  padding: 1px;
-  background: radial-gradient(
-    360px circle at var(--gx, 50%) var(--gy, 0%),
-    color-mix(in oklab, var(--color-rust-400) 55%, transparent),
-    transparent 60%
-  );
-  mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  mask-composite: exclude;
-  pointer-events: none;
-  z-index: 1;
-}
-.term-window[data-state='ok'] {
-  box-shadow:
-    0 0 0 1px var(--color-ok-line),
-    0 30px 80px -20px rgb(0 0 0 / 0.8),
-    0 0 120px -30px color-mix(in oklab, var(--color-ok) 45%, transparent);
-}
-.term-window[data-state='fail'] {
-  box-shadow:
-    0 0 0 1px var(--color-fail-line),
-    0 30px 80px -20px rgb(0 0 0 / 0.8),
-    0 0 120px -30px color-mix(in oklab, var(--color-fail) 45%, transparent);
-  animation: shake 0.42s var(--ease-snap);
-}
-.term-window[data-state='int'] {
-  box-shadow:
-    0 0 0 1px var(--color-warn-line),
-    0 30px 80px -20px rgb(0 0 0 / 0.8),
-    0 0 120px -30px color-mix(in oklab, var(--color-warn) 40%, transparent);
-}
-@keyframes shake {
-  20% {
-    transform: translateX(-5px);
-  }
-  40% {
-    transform: translateX(4px);
-  }
-  60% {
-    transform: translateX(-2px);
-  }
-  80% {
-    transform: translateX(1px);
-  }
-}
-
-.dot {
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  transition: transform 0.2s var(--ease-out-back), filter 0.2s;
-}
-.term-bar:hover .dot {
-  transform: scale(1.15);
-  filter: brightness(1.2);
-}
-
+/* The terminal window and last exit status. */
 .exit {
   display: inline-flex;
   min-width: 3.4em;
@@ -305,28 +146,6 @@
   }
 }
 
-.wasm-badge .pulse {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--color-sand-600);
-  transition: background 0.3s;
-}
-.wasm-badge[data-ready] .pulse {
-  background: var(--color-ok);
-  box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-ok) 60%, transparent);
-  animation: ping 2.4s ease-out infinite;
-}
-@keyframes ping {
-  0% {
-    box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-ok) 55%, transparent);
-  }
-  70%,
-  100% {
-    box-shadow: 0 0 0 7px transparent;
-  }
-}
-
 #terminal .xterm {
   padding: 0;
 }
@@ -343,7 +162,6 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
   gap: 0.5rem;
   min-height: 2.6rem;
 }
@@ -375,10 +193,11 @@
   align-items: center;
   gap: 0.4em;
   padding: 0.38rem 0.75rem;
-  border-radius: 10px;
+  border-radius: 6px;
   font-size: 0.82rem;
   line-height: 1.2;
-  white-space: nowrap;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   border: 1px solid color-mix(in oklab, var(--color-sand-50) 10%, transparent);
   background: color-mix(in oklab, var(--color-ink-800) 75%, transparent);
   overflow: hidden;
@@ -419,10 +238,10 @@
   color: var(--color-fail);
   border-color: var(--color-fail-line);
   background: var(--color-fail-soft);
-  animation: shake 0.4s var(--ease-snap);
   white-space: normal;
 }
 .pill-fix {
+  min-height: 44px;
   color: var(--color-sand-100);
   border-style: dashed;
   border-color: var(--color-ok-line);
@@ -435,6 +254,7 @@
   display: none;
 }
 .pill-state {
+  flex-shrink: 0;
   display: inline-flex;
   width: 0.95em;
   height: 0.95em;
@@ -506,7 +326,6 @@
   border-color: var(--color-fail-line);
   background: var(--color-fail-soft);
   color: var(--color-fail);
-  animation: shake 0.4s var(--ease-snap);
 }
 .pill[data-state='fail'] b {
   color: var(--color-fail);
@@ -576,256 +395,17 @@
   color: var(--color-rust-300);
 }
 
-/* ------------------------------------------------------------------ */
-/* Chips that type a line into the terminal.                           */
-
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45em;
-  padding: 0.4rem 0.75rem;
-  border-radius: 999px;
-  font-size: 0.78rem;
-  color: var(--color-sand-300);
-  border: 1px solid color-mix(in oklab, var(--color-sand-50) 10%, transparent);
-  background: color-mix(in oklab, var(--color-ink-850) 60%, transparent);
-  transition:
-    color 0.2s,
-    border-color 0.2s,
-    transform 0.25s var(--ease-out-back),
-    background 0.2s;
-}
-.chip:hover {
-  color: var(--color-sand-50);
-  border-color: color-mix(in oklab, var(--color-rust-500) 55%, transparent);
-  background: color-mix(in oklab, var(--color-rust-500) 8%, transparent);
-  transform: translateY(-2px);
-}
-.chip:active {
-  transform: translateY(0) scale(0.96);
-}
-.chip .chip-mark {
-  color: var(--color-rust-500);
-  transition: transform 0.25s var(--ease-out-back);
-}
-.chip:hover .chip-mark {
-  transform: translateX(2px) scale(1.2);
-}
-
-/* ------------------------------------------------------------------ */
-/* Cards with a light under the pointer.                               */
-
-.card {
-  position: relative;
-  border-radius: 16px;
-  background: color-mix(in oklab, var(--color-ink-850) 70%, transparent);
-  border: 1px solid color-mix(in oklab, var(--color-sand-50) 7%, transparent);
-  overflow: hidden;
-  transition:
-    transform 0.35s var(--ease-snap),
-    border-color 0.3s;
-}
-.card::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(
-    260px circle at var(--gx, -100px) var(--gy, -100px),
-    color-mix(in oklab, var(--color-rust-500) 14%, transparent),
-    transparent 70%
-  );
-  opacity: 0;
-  transition: opacity 0.3s;
-  pointer-events: none;
-}
-.card:hover {
-  transform: translateY(-4px);
-  border-color: color-mix(in oklab, var(--color-rust-500) 35%, transparent);
-}
-.card:hover::before {
-  opacity: 1;
-}
-
-/* The flag cards turn over to show what the flag does. */
-.flip {
-  perspective: 900px;
-}
-.flip-inner {
-  position: relative;
-  height: 100%;
-  transform-style: preserve-3d;
-  transition: transform 0.6s var(--ease-snap);
-}
-.flip:hover .flip-inner,
-.flip:focus-within .flip-inner {
-  transform: rotateY(180deg);
-}
-.flip-face {
-  position: absolute;
-  inset: 0;
-  backface-visibility: hidden;
-}
-.flip-back {
-  transform: rotateY(180deg);
-}
-/* The card lifts as a whole; its faces keep their own turn. */
-.flip {
-  transition: transform 0.35s var(--ease-snap);
-}
-.flip:hover {
-  transform: translateY(-4px);
-}
-.flip .flip-face.card:hover {
-  transform: none;
-}
-.flip .flip-back.card,
-.flip .flip-back.card:hover {
-  transform: rotateY(180deg);
-}
-
-/* ------------------------------------------------------------------ */
-/* `&&` folding into `q`.                                              */
-
-.fold {
-  white-space: nowrap;
-}
-/* If a very narrow phone still overflows, let the line scroll rather
-   than clip; the scrollbar itself stays out of sight. */
-.fold-scroll {
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.fold-scroll::-webkit-scrollbar {
-  display: none;
-}
-.fold .gone,
-.fold .came {
-  /* A piece keeps the space in front of it. An inline block lays its
-     content out as a block, and a space at the start of a line is removed
-     unless the white space is preserved. */
-  white-space: pre;
-}
-.fold .gone {
-  display: inline-block;
-  overflow: hidden;
-  vertical-align: bottom;
-  max-width: var(--w);
-  color: var(--color-fail);
-  transition:
-    max-width 0.7s var(--ease-snap),
-    opacity 0.5s,
-    filter 0.5s;
-  transition-delay: calc(var(--i, 0) * 90ms);
-}
-.fold .came {
-  display: inline-block;
-  overflow: hidden;
-  vertical-align: bottom;
-  max-width: 0;
-  opacity: 0;
-  color: var(--color-rust-500);
-  font-weight: 800;
-  transition:
-    max-width 0.6s var(--ease-out-back) 0.55s,
-    opacity 0.4s 0.55s;
-}
-.fold[data-folded] .gone {
-  max-width: 0;
-  opacity: 0;
-  filter: blur(4px);
-}
-.fold[data-folded] .came {
-  max-width: 3ch;
-  opacity: 1;
-}
-
-/* ------------------------------------------------------------------ */
-/* Rolling digits.                                                     */
-
-.odo-col {
-  display: inline-block;
-  height: 1em;
-  line-height: 1;
-  overflow: hidden;
-  vertical-align: -0.12em;
-}
-.odo-strip {
-  display: flex;
-  flex-direction: column;
-  transition: transform 1.1s var(--ease-snap);
-  transition-delay: calc(var(--d) * 40ms);
-}
-.odo-strip > span {
-  height: 1em;
-}
-[data-rolled] .odo-strip {
-  transform: translateY(calc(var(--d) * -1em));
-}
-.odo-reset .odo-strip {
-  transition: none;
-}
-
-.exit-row {
-  transition:
-    background 0.25s,
-    transform 0.25s var(--ease-snap);
-}
-.exit-row:hover {
-  background: var(--color-sand-glow);
-}
-.exit-row .run-arrow {
-  opacity: 0;
-  transform: translateX(-6px);
-  transition:
-    opacity 0.2s,
-    transform 0.25s var(--ease-out-back);
-}
-.exit-row:hover .run-arrow {
-  opacity: 1;
-  transform: none;
-}
-
-/* ------------------------------------------------------------------ */
-/* Copy buttons.                                                       */
-
-.copy .copy-done {
-  display: none;
-}
-.copy[data-copied] .copy-idle {
-  display: none;
-}
-.copy[data-copied] .copy-done {
-  display: inline;
-  animation: pop 0.4s var(--ease-out-back);
-  color: var(--color-ok);
-}
-
-.spark {
-  position: fixed;
-  width: 5px;
-  height: 5px;
-  border-radius: 2px;
-  pointer-events: none;
-  z-index: 60;
-}
-
-/* ------------------------------------------------------------------ */
 /* When the system takes the colours away, the shapes have to carry   */
 /* the meaning: the badges and the pills keep their borders.           */
 
 @media (forced-colors: active) {
   .exit,
   .pill,
-  .chip {
+  button {
     border: 1px solid CanvasText;
   }
   .exit[data-kind='int'] {
     border-style: dashed;
-  }
-  /* The gradient is the brand: keep it, where the system takes every
-     other colour away. */
-  .title-q {
-    forced-color-adjust: none;
   }
 }
 

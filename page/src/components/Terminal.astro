@@ -1,84 +1,109 @@
 ---
-/**
- * The terminal: type a line, see how cargo-q splits it, watch it run.
- */
+import OneLine from './OneLine.astro';
+
 const presets = [
-  { line: 'cargo q fmt check', mark: '▶' },
-  { line: 'cargo q -k test build', mark: '↷' },
-  { line: 'cargo q -p check clippy doc', mark: '∥' },
-  { line: 'cargo q build --features feature1', mark: '✗' },
+  { label: 'Run in order', line: 'cargo q fmt check' },
+  { label: 'Run in parallel', line: 'cargo q -p check clippy doc' },
+  { label: 'Keep going after a failure', line: 'cargo q -k test build' },
+  { label: 'Fix an argument', line: 'cargo q build --features feature1' },
 ];
 const keys = [
-  ['↑', 'history'],
-  ['tab', 'complete'],
-  ['→', 'accept'],
-  ['^C', 'stop'],
-  ['^L', 'clear'],
+  ['↑', 'History'],
+  ['Tab', 'Complete'],
+  ['→', 'Accept'],
+  ['Ctrl C', 'Stop'],
+  ['Ctrl L', 'Clear'],
 ];
 ---
 
-<section id="playground" class="relative mx-auto max-w-5xl scroll-mt-24 px-4 pt-16 sm:pt-24" aria-labelledby="playground-title">
-  <h2 id="playground-title" class="text-center text-xs uppercase tracking-[0.3em] text-sand-600" data-reveal>playground</h2>
+<section id="playground" class="wrap" aria-labelledby="playground-title">
+  <div class="mb-5 flex flex-wrap items-center justify-between gap-2">
+    <h2 id="playground-title">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 5 7 7-7 7m9 0h8" /></svg>
+      Playground
+    </h2>
+    <OneLine />
+  </div>
 
-  <div class="mt-6" data-reveal>
-    <div id="term-window" class="term-window" data-glow>
-      <div class="term-bar flex h-10 items-center gap-3 border-b border-sand-50/5 px-4 text-xs text-sand-500">
-        <span class="flex gap-2" aria-hidden="true">
-          <span class="dot bg-[#ff5f57]"></span>
-          <span class="dot bg-[#febc2e]"></span>
-          <span class="dot bg-[#28c840]"></span>
+  <div class="grid overflow-clip rounded-xl border border-sand-line bg-ink-900 lg:grid-cols-[minmax(0,1fr)_19rem]">
+    <div id="term-window" class="min-w-0 font-mono">
+      <div class="flex h-12 items-center gap-2 border-b border-sand-line bg-ink-800 px-3 sm:gap-4 text-xs text-sand-500 sm:px-5">
+        <span class="flex gap-1.5" aria-hidden="true">
+          <span class="size-2.5 rounded-full bg-[#ff665e]"></span>
+          <span class="size-2.5 rounded-full bg-[#ffc04a]"></span>
+          <span class="size-2.5 rounded-full bg-[#48cb65]"></span>
         </span>
-        <span class="flex-1 truncate text-center">~/cargo-q</span>
-        <span id="wasm-badge" class="wasm-badge hidden items-center gap-1.5 sm:flex" title="loading the parser…">
-          <span class="pulse" aria-hidden="true"></span>wasm
+        <span class="flex-1">~/cargo-q</span>
+        <span id="wasm-badge" class="hidden items-center gap-2 sm:flex" title="Loading the parser…">
+          <span class="size-1.5 rounded-full bg-current" aria-hidden="true"></span>WASM
         </span>
-        <span class="flex items-center gap-1.5" aria-live="polite">
-          <span aria-label="last exit code">$?</span>
-          <span id="exit-code" class="exit">0</span>
+        <span class="flex items-center gap-2" aria-live="polite" aria-atomic="true">
+          Exit <span id="exit-code" class="exit">0</span>
         </span>
+        <button id="stop" disabled type="button" class="flex min-h-11 items-center gap-2 text-sand-300 enabled:hover:text-rust-400" title="Interrupt (Ctrl+C)">
+          <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true"><rect x="1" y="1" width="8" height="8" rx="1" /></svg>
+          Stop
+        </button>
       </div>
-      <div class="px-3 py-3 sm:px-4">
-        <div
-          id="terminal"
-          class="h-[18rem] sm:h-[19rem]"
-          role="application"
-          aria-label="A shell where cargo-q's own parser, compiled to WebAssembly, reads what you type; the cargo commands are simulated"
-        >
-        </div>
+      <div class="px-3 py-4 sm:px-5">
+        <div id="terminal" class="h-52" role="application" aria-label="Interactive cargo-q shell. Cargo commands are simulated. Press Escape to leave."></div>
+        <p id="load-error" class="text-sm text-fail" role="alert" hidden>
+          The parser could not load. <button type="button" class="underline">Reload the page</button> to try again.
+        </p>
+        <noscript>Enable JavaScript to try commands in the playground.</noscript>
+      </div>
+      <div class="relative flex flex-wrap items-center gap-2 border-t border-sand-line px-3 py-2 sm:px-5">
+        <div id="split" class="split min-w-0" role="group" aria-label="How cargo-q splits the line"></div>
+        <div id="split-round" class="text-xs text-rust-400 empty:hidden"></div>
+        <p id="split-live" class="sr-only" aria-live="polite"></p>
       </div>
     </div>
-
-    <div class="relative mt-5">
-      <div id="split" class="split" role="group" aria-label="How cargo-q splits the line"></div>
-      <div id="split-round" class="mt-2 h-4 text-center text-xs text-rust-400"></div>
-      {/* The split is not a live region: it changes on every keystroke.
-          This one says what the line came to, once the typing stops. */}
-      <p id="split-live" class="sr-only" aria-live="polite"></p>
-    </div>
-
-    <div class="mt-4 flex flex-wrap justify-center gap-2">
-      {
-        presets.map((preset, i) => (
-          <button type="button" class="chip min-h-11" data-run={preset.line} data-reveal style={`--i: ${3 + i * 0.5}`}>
-            <span class="chip-mark" aria-hidden="true">{preset.mark}</span>
-            {preset.line.slice('cargo q '.length)}
+    <div class="border-t border-sand-line bg-ink-850 lg:border-t-0 lg:border-l">
+      <h3 class="flex h-12 items-center px-5 font-mono text-xs font-semibold tracking-[0.14em] text-sand-500 uppercase">Try an example</h3>
+      <div class="grid sm:grid-cols-2 lg:grid-cols-1">
+        {presets.map(({ label, line }) => (
+          <button type="button" class="example" disabled data-run={line}>
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" stroke="currentColor" stroke-linejoin="round" stroke-width="1.5" fill="none">
+              <path d="M3 2v12l10-6z" />
+            </svg>
+            <span>
+              <span class="block font-semibold">{label}</span>
+              <code class="mt-1 block text-xs text-sand-500">{line.slice('cargo q '.length)}</code>
+            </span>
           </button>
-        ))
-      }
+        ))}
+      </div>
     </div>
-
-    <div class="mt-5 hidden flex-wrap justify-center gap-x-5 gap-y-2 text-xs text-sand-600 sm:flex">
-      {
-        keys.map(([key, what]) => (
-          <span class="flex items-center gap-1.5">
-            <span class="kbd">{key}</span>
-            {what}
-          </span>
-        ))
-      }
+  </div>
+  <div class="mt-4 flex flex-wrap justify-between gap-3 text-sm text-sand-500">
+    <span>Real cargo-q parser. Simulated Cargo commands.</span>
+    <div class="hidden flex-wrap gap-4 text-xs md:flex">
+      {keys.map(([key, what]) => (
+        <span class="flex items-center gap-1.5"><kbd class="kbd">{key}</kbd>{what}</span>
+      ))}
     </div>
   </div>
 </section>
+
+<style>
+  .example {
+    display: flex;
+    min-height: 4.65rem;
+    align-items: center;
+    gap: 0.85rem;
+    padding: 0.75rem 1.25rem;
+    border-top: 1px solid var(--color-sand-line);
+    font-size: 0.9rem;
+    text-align: left;
+    transition: background 0.18s;
+  }
+  .example:focus-visible { outline-offset: -3px; }
+  .example svg { color: var(--color-rust-500); flex: none; }
+  .example:hover { background: var(--color-sand-wash); }
+  .example:hover svg { fill: currentColor; }
+  #wasm-badge[data-ready] span { color: var(--color-ok); }
+  #terminal:focus-within { outline: 1px solid var(--color-rust-500); outline-offset: 6px; }
+</style>
 
 <script>
   import '../scripts/terminal';

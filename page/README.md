@@ -29,6 +29,9 @@ The terminal comes first on every screen: it is the part of the page that
 shows what cargo-q does, and nobody should have to scroll past a wall of
 flags to reach it. The flags follow it. The terminal plays its first line
 when it comes on the screen, unless someone is already typing in it.
+The examples and flags can also start a run. On touch screens, tapping one
+leaves the keyboard closed. Stop interrupts the current command, and Escape
+moves focus from the terminal to the first example.
 
 ## Working on it
 
@@ -96,6 +99,7 @@ pnpm test:e2e:ui                       # the same, with the inspector open
 | The file | What it holds |
 | --- | --- |
 | `tests/e2e/smoke.spec.ts` | the page loads, the parser is there, and nothing is broken |
+| `tests/e2e/interactions.spec.ts` | copying the install command, keyboard and touch controls, and recovery when the parser cannot load |
 | `tests/e2e/layout.spec.ts` | the order of the page, and the width of the flags |
 | `tests/e2e/autoplay.spec.ts` | the first line the page plays, on a screen and on a phone |
 | `tests/e2e/utils.ts` | what the browser tests share: opening the page |

@@ -1,6 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#100e0c" />
-  <rect x="4" y="4" width="56" height="56" rx="11" fill="none" stroke="#2b251e" stroke-width="2" />
-  <path d="M16 22l10 10-10 10" fill="none" stroke="#f26b21" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
-  <circle cx="41" cy="42" r="7" fill="none" stroke="#f26b21" stroke-width="5" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" color="#ff763e">
+  <title>cargo-q</title>
+  <path fill="currentColor" fill-rule="evenodd" d="M12 13H58A33 33 0 0 1 85 65L99 83H74L68 77A33 33 0 0 1 58 79H12L29 62H4L20 46 4 30H29ZM42 35 53 46 42 57A18 18 0 1 0 42 35Z"/>
 </svg>

@@ -1,6 +1,6 @@
 /**
  * The terminal on the page, and everything that reacts to it:
- * the split view, the exit-code badge, the window's glow and the presets.
+ * the split view, the exit-code badge, and the presets.
  */
 
 import { Terminal } from '@xterm/xterm';
@@ -8,8 +8,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { onRunRequest, wireRunButtons } from './bus';
 import { connect } from './page';
-import { parser } from './wasm';
-import { burst } from './motion';
+import { parser, type Parser } from './wasm';
 import { PALETTE, ansi } from './palette';
 
 const host = document.querySelector<HTMLElement>('#terminal');
@@ -37,9 +36,9 @@ const PRESETS = [
 if (host && windowEl && splitEl && roundEl && exitEl && liveEl) {
   const term = new Terminal({
     fontFamily: "'JetBrains Mono Variable', ui-monospace, Menlo, monospace",
-    fontSize: window.innerWidth < 640 ? 12.5 : 13.5,
-    lineHeight: 1.15,
-    cursorBlink: true,
+    fontSize: window.innerWidth < 640 ? 13 : 14,
+    lineHeight: 1.3,
+    cursorBlink: !reduced,
     cursorStyle: 'bar',
     cursorWidth: 2,
     allowProposedApi: false,
@@ -72,7 +71,21 @@ if (host && windowEl && splitEl && roundEl && exitEl && liveEl) {
   const fit = new FitAddon();
   term.loadAddon(fit);
 
-  const ready = parser();
+  // Wait for the font before measuring cells. A fallback font works too.
+  const font = document.fonts.load("14px 'JetBrains Mono Variable'").catch(() => []);
+  void Promise.all([parser(), font]).then(
+    ([p]) => start(p),
+    () => {
+      host.hidden = true;
+      const error = document.querySelector<HTMLElement>('#load-error')!;
+      error.hidden = false;
+      error.querySelector('button')!.addEventListener('click', () => window.location.reload());
+      if (wasmEl) {
+        wasmEl.textContent = 'Unavailable';
+        wasmEl.title = 'Could not load the parser';
+      }
+    },
+  );
 
   const setExit = (code: number) => {
     exitEl.textContent = String(code);
@@ -82,97 +95,66 @@ if (host && windowEl && splitEl && roundEl && exitEl && liveEl) {
     exitEl.classList.add('pop');
   };
 
-  const flash = (state: string) => {
-    windowEl.dataset.state = state;
-    setTimeout(() => {
-      if (windowEl.dataset.state === state) delete windowEl.dataset.state;
-    }, 1400);
-  };
-
-  const { shell } = connect(
-    term,
-    ready,
-    { split: splitEl, status: roundEl, live: liveEl },
-    {
-      exit: (code, cargoQ) => {
-        setExit(code);
-        if (!cargoQ) return;
-        flash(code === 0 ? 'ok' : code === 130 ? 'int' : 'fail');
-        if (code === 0 && !reduced) burst(exitEl);
-      },
-    },
-    PRESETS,
-  );
-
-  // The font has to be there before the terminal measures its cells.
-  void document.fonts.load("13px 'JetBrains Mono Variable'").finally(() => {
+  function start(p: Parser) {
+    if (!host || !windowEl || !splitEl || !roundEl || !liveEl) return;
     term.open(host);
     fit.fit();
     new ResizeObserver(() => fit.fit()).observe(host);
-    void ready.then(
-      (p) => {
-        if (wasmEl) {
-          wasmEl.dataset.ready = '';
-          wasmEl.title = `cargo-q ${p.version}'s parser, compiled to WebAssembly (${Math.round(p.size / 1024)} KB)`;
-        }
-        start(p.version);
-      },
-      () => start(null),
-    );
-  });
+    if (wasmEl) {
+      wasmEl.dataset.ready = '';
+      wasmEl.title = `cargo-q ${p.version}'s parser, compiled to WebAssembly (${Math.round(p.size / 1024)} KB)`;
+    }
 
-  let started = false;
-  const start = (version: string | null) => {
-    if (started) return;
-    started = true;
+    const stop = document.querySelector<HTMLButtonElement>('#stop')!;
+    const { shell } = connect(
+      term,
+      Promise.resolve(p),
+      { split: splitEl, status: roundEl, live: liveEl },
+      { exit: setExit, busy: running => { stop.disabled = !running; } },
+      PRESETS,
+    );
     const D = ansi(PALETTE.sand[500]);
     const O = ansi(PALETTE.rust[500]);
     const R = '\x1b[0m';
-    const v = version ? ` ${version}` : '';
-    shell.start(
-      `${O}cargo-q${v}${R} ${D}· parser: wasm · cargo: simulated · type ${R}help${D} or press ${R}tab${R}\r\n\r\n`,
-    );
-    autoplay();
-  };
+    const help = term.cols >= 56 ? ` · Type ${R}help${D} for commands` : '';
+    shell.start(`${O}cargo-q ${p.version}${R} ${D}· Simulated Cargo${help}${R}\r\n\r\n`);
 
-  // Play the first line once the terminal comes on the screen, unless
-  // someone is already at it: the terminal is marked when it takes the
-  // focus. On a phone a scroll that starts on it is a pointerdown, and
-  // must not look like the reader typing.
-  let touched = false;
-  host.addEventListener('focusin', () => (touched = true));
-  const autoplay = () => {
-    const play = () => {
+    const examples = document.querySelectorAll<HTMLButtonElement>('[data-run]');
+    examples.forEach((button) => { button.disabled = false; });
+    let touched = false;
+    stop.addEventListener('click', () => {
+      touched = true;
+      term.input('\x03');
+    });
+    term.attachCustomKeyEventHandler((event) => {
+      if (event.key !== 'Escape') return true;
+      examples[0].focus();
+      return false;
+    });
+
+    // Scrolling on a touch screen can start on the terminal. Only actual
+    // focus or an explicit command should preempt the first example.
+    host.addEventListener('focusin', () => (touched = true));
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      observer.disconnect();
       setTimeout(() => {
         if (!touched) void shell.type(PRESETS[0], { instant: reduced });
       }, 1200);
-    };
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) return;
-        observer.disconnect();
-        // The terminal is on the screen: the reader is at it, and it
-        // shows what it does. It is there when the page opens, and the
-        // reader does not have to scroll to see it.
-        play();
-      },
-      { threshold: 0.5 },
-    );
+    });
     observer.observe(host);
-  };
 
-  wireRunButtons();
-  onRunRequest((line) => {
-    touched = true;
-    const top = windowEl.getBoundingClientRect().top;
-    if (top < 0 || top > window.innerHeight * 0.5) {
-      windowEl.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
-    }
-    shell.focus();
-    void shell.type(line, { instant: reduced });
-  });
-
-  windowEl.addEventListener('click', (event) => {
-    if (!(event.target as Element).closest('button')) shell.focus();
-  });
+    wireRunButtons();
+    onRunRequest((line) => {
+      touched = true;
+      const box = windowEl.getBoundingClientRect();
+      if (box.top < 0 || box.bottom > window.innerHeight) {
+        windowEl.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
+      }
+      // Let touch users try examples without opening the on-screen keyboard.
+      if (window.matchMedia('(pointer: fine)').matches) shell.focus();
+      void shell.type(line, { instant: reduced });
+    });
+    host.addEventListener('click', () => shell.focus());
+  }
 }

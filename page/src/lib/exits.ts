@@ -12,14 +12,13 @@ export interface ExitRow {
   /** The code the run leaves behind. */
   code: number;
   kind: 'ok' | 'fail' | 'int';
-  /** The key that has to be pressed, for a run that never ends. */
-  key?: string;
+  description: string;
 }
 
 export const exits: ExitRow[] = [
-  { line: 'cargo q fmt check', code: 0, kind: 'ok' },
-  { line: 'cargo q check test build', code: 101, kind: 'fail' },
-  { line: 'cargo q build --features feature1', code: 1, kind: 'fail' },
-  { line: 'cargo q -p --repeat 2 check', code: 2, kind: 'fail' },
-  { line: 'cargo q watch', code: 130, kind: 'int', key: '^C' },
+  { line: 'cargo q fmt check', code: 0, kind: 'ok', description: 'All commands passed' },
+  { line: 'cargo q check test build', code: 101, kind: 'fail', description: 'Tests failed, build skipped' },
+  { line: 'cargo q build --features feature1', code: 1, kind: 'fail', description: 'Unknown subcommand' },
+  { line: 'cargo q -p --repeat 2 check', code: 2, kind: 'fail', description: 'Conflicting flags' },
+  { line: 'cargo q watch', code: 130, kind: 'int', description: 'Press Stop or Ctrl+C' },
 ];

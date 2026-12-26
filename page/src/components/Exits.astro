@@ -1,65 +1,24 @@
 ---
-/**
- * The exit code a run leaves behind: the first failure's own code.
- */
 import Line from './Line.astro';
-import { exits as rows } from '../lib/exits';
+import { exits } from '../lib/exits';
 
-const color: Record<string, string> = {
-  ok: 'text-ok',
-  fail: 'text-fail',
-  int: 'text-warn',
-};
+const color = { ok: 'text-ok', fail: 'text-fail', int: 'text-warn' };
 ---
 
-<section class="mx-auto max-w-3xl px-4 pt-16 sm:pt-24" aria-labelledby="exits-title">
-  <h2 id="exits-title" class="text-center text-xs uppercase tracking-[0.3em] text-sand-600" data-reveal>echo $?</h2>
-
-  <div class="card mt-6 divide-y divide-sand-50/5" data-glow data-reveal>
-    {
-      rows.map((row, i) => (
-        <button
-          type="button"
-          class="exit-row group flex w-full items-center gap-3 px-5 py-4 text-left text-[0.8rem] sm:gap-4 sm:px-7 sm:text-sm"
-          data-run={row.line}
-          data-reroll
-        >
-          {/* The arrow is a hover mark: a phone never shows it, so it
-              does not take its space there either. */}
-          <span class="run-arrow hidden text-rust-500 sm:block" aria-hidden="true">▶</span>
-          <Line line={row.line} class="min-w-0 truncate" />
-          {row.key && <span class="kbd">{row.key}</span>}
-          <span class="mx-1 h-px flex-1 border-t border-dashed border-sand-50/10" aria-hidden="true" />
-          {/* The code keeps its own line: the odometer counts it in
-              digits, and digits that break apart read as two numbers. */}
-          <span
-            class={`shrink-0 whitespace-nowrap text-xl font-bold tabular-nums sm:text-2xl ${color[row.kind]}`}
-            data-odometer={row.code}
-            data-delay={i * 120}
-          >
-            {row.code}
-          </span>
-        </button>
-      ))
-    }
+<section id="exit-codes" class="wrap pt-16 sm:pt-22" aria-labelledby="exits-title">
+  <h2 id="exits-title">
+    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 4H4v16h5m0-8h12m-5-5 5 5-5 5" /></svg>
+    Exit codes
+  </h2>
+  <p class="mt-3 text-sand-300">Run an example, then type <code class="text-sand-50">echo $?</code> to see its exit code. In this demo, <code class="text-sand-50">cargo test</code> always fails.</p>
+  <div class="mt-6 divide-y divide-sand-line rounded-xl border border-sand-line bg-ink-850">
+    {exits.map((row) => (
+      <button type="button" class="grid w-full grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-1 rounded-lg p-4 text-left text-sm hover:bg-sand-wash sm:gap-x-5 sm:px-6 md:grid-cols-[auto_1fr_15rem_auto]" disabled data-run={row.line}>
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" class="row-span-2 text-rust-500 md:row-span-1" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.5"><path d="M3 2v12l10-6z" /></svg>
+        <Line line={row.line} class="text-xs sm:text-sm" />
+        <span class="col-start-2 text-sand-500 md:col-start-auto">{row.description}</span>
+        <span class={`col-start-3 row-span-2 row-start-1 w-[3ch] text-right font-mono text-lg font-bold md:col-start-4 md:row-span-1 ${color[row.kind]}`}>{row.code}</span>
+      </button>
+    ))}
   </div>
 </section>
-
-<script>
-  import { odometers } from '../scripts/motion';
-
-  odometers();
-  // Hovering a row rolls its digits again.
-  for (const row of document.querySelectorAll<HTMLElement>('[data-reroll]')) {
-    const odometer = row.querySelector<HTMLElement>('[data-odometer]');
-    if (!odometer) continue;
-    row.addEventListener('pointerenter', () => {
-      if (!odometer.hasAttribute('data-rolled')) return;
-      odometer.classList.add('odo-reset');
-      odometer.removeAttribute('data-rolled');
-      void odometer.offsetWidth;
-      odometer.classList.remove('odo-reset');
-      requestAnimationFrame(() => odometer.setAttribute('data-rolled', ''));
-    });
-  }
-</script>

@@ -46,6 +46,7 @@ const CARGO_FLAGS = ['--release', '--no-run', '--all-targets', '--workspace', '-
 
 /** What the shell tells the page around it. */
 export interface ShellEvents {
+  busy?(running: boolean): void;
   input(analysis: Analysis): void;
   run(inspection: Inspection, options: RunOptions): void;
   task(index: number, state: TaskState, round: number): void;
@@ -448,11 +449,13 @@ export class Shell {
       let release!: () => void;
       this.idle = new Promise((resolve) => (release = resolve));
       this.busy = true;
+      this.events.busy?.(true);
       this.interrupted = false;
       try {
         await this.execute(line);
       } finally {
         this.busy = false;
+        this.events.busy?.(false);
         release();
       }
     }
