@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.9.0] - 2026-12-26
 ### Added
 - `--timings` shows elapsed times in command order. Repeated runs show the minimum, average and maximum per command. Skipped commands contribute no timings.
 - Repeated runs report passed, failed and skipped rounds. Failures include their round number, with the failure rate and first eight failed rounds in the summary.
@@ -173,4 +173,4 @@
 - Initial release
 - Support for running multiple commands sequentially or in parallel
 - Support for different separators (space, `;`, `&`)
-- Verbose mode for detailed output 
+- Verbose mode for detailed output
