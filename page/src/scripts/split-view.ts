@@ -27,6 +27,7 @@ const ICONS: Record<TaskState | 'pending', string> = {
   running: '<span class="pill-spin" aria-hidden="true"></span>',
   ok: '<svg class="pill-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" /></svg>',
   fail: '<svg class="pill-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>',
+  interrupted: '<svg class="pill-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4h8v8H4z" /></svg>',
   skipped: '<svg class="pill-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10" /></svg>',
 };
 

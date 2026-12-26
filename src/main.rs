@@ -6,13 +6,13 @@ use std::process::ExitCode;
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> ExitCode {
     use cargo_q::Cli;
-    use std::io::ErrorKind;
+    use std::io::{self, ErrorKind, Write};
 
     match Cli::parse().run() {
         Ok(term) => exit_code(term),
         Err(e) if e.kind() == ErrorKind::Interrupted => ExitCode::from(130),
         Err(e) => {
-            eprintln!("{e}");
+            let _ = writeln!(io::stderr().lock(), "{e}");
             ExitCode::FAILURE
         }
     }

@@ -1,6 +1,6 @@
 use super::{num_cpus, run_one, Report, Sequential, Strategy};
 use crate::options::Options;
-use crate::process::{self, Termination};
+use crate::process::Termination;
 use crate::progress::Progress;
 use crate::routine::Routine;
 use std::io;
@@ -32,14 +32,12 @@ impl Strategy for Parallel {
         let next = AtomicUsize::new(0);
         let worker = || loop {
             let i = next.fetch_add(1, Ordering::Relaxed);
-            if i >= routines.len() {
+            if i >= routines.len() || report.should_stop() {
                 break;
             }
-            if process::was_interrupted() || (!options.keep_going && report.failed()) {
-                next.store(routines.len(), Ordering::Relaxed);
+            if !run_one(i, &routines[i], progress.as_ref(), options, &report) {
                 break;
             }
-            run_one(i, &routines[i], progress.as_ref(), options, &report);
         };
         std::thread::scope(|s| {
             for _ in 1..workers {

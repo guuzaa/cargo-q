@@ -36,6 +36,29 @@ pub trait Progress: Send + Sync {
     /// It is `None` when there is no status to report: the command could not
     /// be spawned, or cargo-q itself was interrupted.
     fn task_finished(&self, id: usize, cmd: &str, success: bool, code: Option<i32>);
+
+    /// Called instead of `task_finished` for an interrupted command.
+    /// Existing observers still receive the original completion notification.
+    fn task_interrupted(&self, id: usize, cmd: &str) {
+        self.task_finished(id, cmd, false, None);
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Completion {
+    Success,
+    Failure(Option<i32>),
+    Interrupted,
+}
+
+impl Completion {
+    fn finished(success: bool, code: Option<i32>) -> Self {
+        if success {
+            Self::Success
+        } else {
+            Self::Failure(code)
+        }
+    }
 }
 
 /// Build a progress reporter for `total` commands.

@@ -1,6 +1,6 @@
 //! Progress reporting for a "fancy" console, with progress bar etc.
 
-use super::{truncate, Progress, RunReport, Tail};
+use super::{truncate, Completion, Progress, RunReport, Tail};
 use std::collections::VecDeque;
 use std::io::{self, IsTerminal, Write};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -58,8 +58,7 @@ impl ConsoleProgress {
                     next_frame(state_lock.lock().unwrap(), &dirty_cond, UPDATE_DELAY);
                 if !frame.is_empty() {
                     let mut out = io::stdout();
-                    out.write_all(&frame).unwrap();
-                    out.flush().unwrap();
+                    let _ = out.write_all(&frame).and_then(|()| out.flush());
                 }
                 if done {
                     break;
@@ -113,9 +112,19 @@ impl Progress for ConsoleProgress {
     }
 
     fn task_finished(&self, id: usize, cmd: &str, success: bool, code: Option<i32>) {
+        self.complete(id, cmd, Completion::finished(success, code));
+    }
+
+    fn task_interrupted(&self, id: usize, cmd: &str) {
+        self.complete(id, cmd, Completion::Interrupted);
+    }
+}
+
+impl ConsoleProgress {
+    fn complete(&self, id: usize, cmd: &str, result: Completion) {
         let captured = self.outputs.get(id).map(|buf| {
             let mut buf = buf.lock().unwrap();
-            if success {
+            if result == Completion::Success {
                 buf.clear();
                 None
             } else {
@@ -125,7 +134,7 @@ impl Progress for ConsoleProgress {
         self.state
             .lock()
             .unwrap()
-            .task_finished(id, cmd, success, code, captured.flatten());
+            .task_finished(id, cmd, result, captured.flatten());
     }
 }
 
@@ -185,20 +194,13 @@ impl FancyState {
         self.dirty();
     }
 
-    fn task_finished(
-        &mut self,
-        id: usize,
-        cmd: &str,
-        success: bool,
-        code: Option<i32>,
-        captured: Option<Tail>,
-    ) {
+    fn task_finished(&mut self, id: usize, cmd: &str, result: Completion, captured: Option<Tail>) {
         if let Some(pos) = self.tasks.iter().position(|t| t.id == id) {
             self.tasks.remove(pos);
         }
 
         self.dirty();
-        let Some(head) = self.report.finish(id, cmd, success, code) else {
+        let Some(head) = self.report.finish(id, cmd, result) else {
             return;
         };
         let _ = writeln!(&mut self.pending, "{head}");
@@ -220,7 +222,7 @@ impl FancyState {
         // so a terminal that wraps immediately cannot add another row.
         let available = max_cols.saturating_sub(1);
         let failed = self.report.failed;
-        let completed = self.report.succeeded + failed;
+        let completed = self.report.succeeded + failed + self.report.interrupted;
         let running = self.tasks.len();
         let buf = &mut self.pending;
         let Some(status) = status_line(completed, running, failed, self.report.total, available)
@@ -403,7 +405,7 @@ mod tests {
             }
             let mut tail = Tail::new();
             tail.push(b"test output");
-            guard.task_finished(0, "cargo test", false, Some(101), Some(tail));
+            guard.task_finished(0, "cargo test", Completion::Failure(Some(101)), Some(tail));
 
             // Holding the lock until the wait starts makes cleanup race-free.
             // Use a long delay so the test doesn't depend on a 50 ms deadline.
@@ -480,7 +482,7 @@ mod tests {
 
         let mut tail = Tail::new();
         tail.push(b"test output");
-        state.task_finished(0, "cargo test", false, Some(101), Some(tail));
+        state.task_finished(0, "cargo test", Completion::Failure(Some(101)), Some(tail));
         assert_eq!(
             state.take_frame(3),
             b"failed: cargo test (exit 101)\ntest output\n"

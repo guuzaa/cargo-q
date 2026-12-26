@@ -18,7 +18,7 @@ pub(crate) enum Failure {
 #[derive(Default)]
 pub(crate) struct Report {
     failure: Mutex<Option<Failure>>,
-    failed: AtomicBool,
+    stop: AtomicBool,
 }
 
 impl Report {
@@ -26,18 +26,18 @@ impl Report {
         self.failure.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Record `failure`, keeping whichever arrived first.
-    pub(crate) fn record(&self, failure: Failure) {
-        let mut slot = self.lock();
-        if slot.is_none() {
-            *slot = Some(failure);
-            self.failed.store(true, Ordering::Release);
+    /// Keep the first error for the shell. A later spawn error still
+    /// stops the queue, even when an earlier child failed under -k.
+    pub(crate) fn record(&self, failure: Failure, keep_going: bool) {
+        let mut first = self.lock();
+        if !keep_going || matches!(failure, Failure::Spawn(_)) {
+            self.stop.store(true, Ordering::Release);
         }
+        first.get_or_insert(failure);
     }
 
-    /// Whether a command has already failed.
-    pub(crate) fn failed(&self) -> bool {
-        self.failed.load(Ordering::Acquire)
+    pub(crate) fn should_stop(&self) -> bool {
+        self.stop.load(Ordering::Acquire) || process::was_interrupted()
     }
 
     /// The outcome to hand back to the caller.

@@ -330,6 +330,11 @@
 .pill[data-state='fail'] b {
   color: var(--color-fail);
 }
+.pill[data-state='interrupted'] {
+  border-color: var(--color-warn-line);
+  background: var(--color-warn-soft);
+  color: var(--color-warn);
+}
 .pill[data-state='skipped'] {
   opacity: 0.35;
   text-decoration: line-through;

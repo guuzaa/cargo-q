@@ -423,7 +423,7 @@ fn sigterm_kills_the_child_and_exits_interrupted() {
     let pid_file = stalling_cargo(&dir.0, 30);
 
     let mut cargo_q = Command::new(env!("CARGO_BIN_EXE_cargo-q"))
-        .args(["version"])
+        .args(["--timings", "--repeat=3", "version", "check"])
         .env("CARGO", dir.0.join("stalling-cargo"))
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -453,6 +453,15 @@ fn sigterm_kills_the_child_and_exits_interrupted() {
         "child cargo pid {worker_pid} still running after SIGTERM"
     );
     reap_worker.0 = None;
+    let output = cargo_q.wait_with_output().unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.contains("Rounds: 0 passed, 0 failed, 1 interrupted, 2 skipped"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("Failure rate:"));
+    assert!(!stdout.contains("failed: cargo"));
+    assert!(!stdout.contains("run(s), min "));
 }
 
 /// The terminal's Ctrl-C reaches a verbose child because it shares our
@@ -991,4 +1000,92 @@ fn large_failure_keeps_the_tail_and_releases_it_before_the_next_round() {
     assert_eq!(stdout.matches("first-error").count(), 1);
     assert_eq!(stdout.matches("second-error").count(), 1);
     assert!(stdout.contains("(exit 23) [round 2/2]"));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn closed_progress_pipe_preserves_the_child_status() {
+    // Close the reader before spawning so this cannot race the first write.
+    let dir = outside_a_package();
+    for (args, expected) in [
+        (vec!["version"], 0),
+        (vec!["--timings", "locate-project"], 101),
+        (vec!["-pk", "version", "locate-project"], 101),
+        (vec!["-v", "locate-project", "--quiet"], 101),
+        (vec!["--help"], 1),
+        (vec!["--version"], 1),
+        (vec!["-n", "version"], 1),
+    ] {
+        let (reader, writer) = os_pipe::pipe().unwrap();
+        drop(reader);
+        let output = Command::new(env!("CARGO_BIN_EXE_cargo-q"))
+            .current_dir(&dir.0)
+            .args(&args)
+            .stdout(writer)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(expected), "{args:?}: {stderr}");
+        assert!(!stderr.contains("panicked"), "{args:?}: {stderr}");
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn parallel_spawn_failure_stops_the_queue_even_with_keep_going() {
+    let dir = outside_a_package();
+    let workers = cargo_q::strategy::num_cpus();
+    let output = Command::new(env!("CARGO_BIN_EXE_cargo-q"))
+        .current_dir(&dir.0)
+        .env("CARGO", dir.0.join("missing-cargo"))
+        .arg("-pk")
+        .args(vec!["check"; workers + 2])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let starts = stdout.lines().filter(|line| line.starts_with('[')).count();
+    assert!((1..=workers).contains(&starts), "{stdout}");
+    let skipped = workers + 2 - starts;
+    assert!(
+        stdout.contains(&format!("{starts} failed, {skipped} skipped")),
+        "{stdout}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn interrupted_round_does_not_inflate_failure_rate_or_timings() {
+    let dir = outside_a_package();
+    let fake = write_script(
+        &dir.0,
+        "interrupt",
+        r#"
+        if [ ! -f first ]; then touch first; exit 0; fi
+        if [ ! -f second ]; then touch second; exit 7; fi
+        kill -INT $$
+    "#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_cargo-q"))
+        .current_dir(&dir.0)
+        .env("CARGO", fake)
+        .args(["--timings", "-k", "--repeat=4", "check"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(130));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.contains("Rounds: 1 passed, 1 failed, 1 interrupted, 1 skipped"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("Failure rate: 50.0%\nFailed rounds: #2\n"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("cargo check  2 run(s), min "), "{stdout}");
+    assert!(
+        stdout.contains("1 succeeded, 1 failed, 1 interrupted, 1 skipped"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("Failed commands:"), "{stdout}");
 }

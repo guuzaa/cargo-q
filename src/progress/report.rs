@@ -1,7 +1,7 @@
 //! The two consoles share the same accounting. A command occupies one slot
 //! throughout a run, even when the list is repeated billions of times.
 
-use super::{failure_line, Colored};
+use super::{failure_line, Colored, Completion};
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
@@ -43,6 +43,7 @@ pub(super) struct RunReport {
     pub started: usize,
     pub succeeded: usize,
     pub failed: usize,
+    pub interrupted: usize,
     start: Instant,
     timings: bool,
     commands: Vec<CommandStats>,
@@ -60,6 +61,7 @@ impl RunReport {
             started: 0,
             succeeded: 0,
             failed: 0,
+            interrupted: 0,
             start: Instant::now(),
             timings,
             commands: (0..slots).map(|_| CommandStats::default()).collect(),
@@ -84,14 +86,17 @@ impl RunReport {
         self.started.div_ceil(self.commands.len().max(1))
     }
 
-    /// Record completion and return the heading for any failure output.
-    pub fn finish(
-        &mut self,
-        id: usize,
-        cmd: &str,
-        success: bool,
-        code: Option<i32>,
-    ) -> Option<String> {
+    /// Only completed attempts contribute timings or failure statistics.
+    pub fn finish(&mut self, id: usize, cmd: &str, result: Completion) -> Option<String> {
+        let code = match result {
+            Completion::Interrupted => {
+                self.interrupted += 1;
+                return Some(self.heading(format!("interrupted: {cmd}")));
+            }
+            Completion::Success => None,
+            Completion::Failure(code) => code,
+        };
+        let success = result == Completion::Success;
         if let Some(slot) = self.commands.get_mut(id) {
             let elapsed = slot.start.take().map_or(Duration::ZERO, |t| t.elapsed());
             slot.record(cmd, success, code, elapsed);
@@ -107,7 +112,6 @@ impl RunReport {
             return None;
         }
         self.failed += 1;
-        let mut line = failure_line(cmd, code);
         if self.rounds > 1 {
             let round = self.round();
             if self.last_failure != round {
@@ -117,15 +121,21 @@ impl RunReport {
                     self.sample.push(round);
                 }
             }
-            line.push_str(&format!(" [round {round}/{}]", self.rounds));
         }
-        Some(line)
+        Some(self.heading(failure_line(cmd, code)))
+    }
+
+    fn heading(&self, mut line: String) -> String {
+        if self.rounds > 1 {
+            line.push_str(&format!(" [round {}/{}]", self.round(), self.rounds));
+        }
+        line
     }
 
     pub fn print(&self) {
         let mut out = io::stdout().lock();
-        self.write(&mut out).expect("write summary");
-        out.flush().expect("flush summary");
+        // This runs from Drop, including after a downstream reader exits.
+        let _ = self.write(&mut out).and_then(|()| out.flush());
     }
 
     fn write(&self, out: &mut impl Write) -> io::Result<()> {
@@ -138,7 +148,7 @@ impl RunReport {
             "Failed".red()
         };
 
-        if self.timings && self.started > 0 {
+        if self.timings && self.succeeded + self.failed > 0 {
             writeln!(out)?;
             for cmd in self.commands.iter().filter(|c| c.runs > 0) {
                 if self.rounds > 1 {
@@ -179,12 +189,21 @@ impl RunReport {
         }
         if self.rounds > 1 {
             let counted = self.passed_rounds + self.failed_rounds;
+            // A round that already failed under -k stays failed even if a
+            // later command was interrupted. Never count the same round twice.
+            let interrupted = self.round().saturating_sub(counted);
+            write!(
+                out,
+                "\nRounds: {} passed, {} failed",
+                self.passed_rounds, self.failed_rounds
+            )?;
+            if interrupted > 0 {
+                write!(out, ", {interrupted} interrupted")?;
+            }
             writeln!(
                 out,
-                "\nRounds: {} passed, {} failed, {} skipped",
-                self.passed_rounds,
-                self.failed_rounds,
-                self.rounds.saturating_sub(counted)
+                ", {} skipped",
+                self.rounds.saturating_sub(self.round())
             )?;
             if !self.sample.is_empty() {
                 writeln!(
@@ -203,13 +222,15 @@ impl RunReport {
             }
         }
         if self.succeeded != self.total {
-            writeln!(
+            write!(
                 out,
-                "\n{} succeeded, {} failed, {} skipped",
-                self.succeeded,
-                self.failed,
-                self.total.saturating_sub(self.started)
+                "\n{} succeeded, {} failed",
+                self.succeeded, self.failed
             )?;
+            if self.interrupted > 0 {
+                write!(out, ", {} interrupted", self.interrupted)?;
+            }
+            writeln!(out, ", {} skipped", self.total.saturating_sub(self.started))?;
         }
         writeln!(out, "{status} {} command(s) in {elapsed:.2}s", self.total)
     }

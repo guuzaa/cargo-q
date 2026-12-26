@@ -12,6 +12,11 @@
 - **Breaking (library)** Added `Options::timings`. Include `timings: false` or use `..Options::default()` in struct literals.
 - Only the initial Cargo subcommand marker is removed. A standalone `q` following a command now passes through as an argument, including in `cargo q run -- q`.
 
+### Fixed
+- Closing the progress pipe early no longer causes a panic or overrides the run's exit code. Help, version and dry-run output return 1 on write failure.
+- If Cargo cannot start, parallel workers stop taking queued commands even with `--keep-going`. Running commands finish and the first error still determines the exit code.
+- The CLI and playground report interrupted commands separately and exclude them from timings. An interrupted round no longer increases the failure rate. A round with an earlier failure still counts as failed. Library observers can override `Progress::task_interrupted` or keep the default `task_finished` callback.
+
 ## [0.8.1] - 2026-12-26
 ### Changed
 - Release builds use full link-time optimization to reduce binary size.

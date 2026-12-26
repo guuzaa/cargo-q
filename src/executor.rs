@@ -20,7 +20,7 @@ impl Executor {
     pub fn execute(&self) -> io::Result<Termination> {
         let (options, warning) = self.options.supported();
         if let Some(message) = warning {
-            eprintln!("{message}");
+            let _ = writeln!(io::stderr().lock(), "{message}");
         }
 
         // The rounds of a repeated run go one after another, so there is

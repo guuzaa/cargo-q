@@ -1,6 +1,6 @@
 //! Progress reporting for a "dumb" console, without any overprinting.
 
-use super::{append_stream, Colored, Progress, RunReport, Tail};
+use super::{append_stream, Colored, Completion, Progress, RunReport, Tail};
 use std::io::{self, Write};
 use std::sync::Mutex;
 
@@ -25,7 +25,10 @@ impl Progress for ConsoleProgress {
     fn task_started(&self, id: usize, cmd: &str) {
         let mut state = self.state.lock().unwrap();
         state.start(id);
-        println!(
+        // Progress is best effort. A closed reader must not mask the
+        // command's exit code or poison the report lock.
+        let _ = writeln!(
+            io::stdout().lock(),
             "{} {}",
             format!("[{}/{}]", state.started, state.total).bold(),
             cmd
@@ -48,7 +51,17 @@ impl Progress for ConsoleProgress {
     }
 
     fn task_finished(&self, id: usize, cmd: &str, success: bool, code: Option<i32>) {
-        let heading = self.state.lock().unwrap().finish(id, cmd, success, code);
+        self.complete(id, cmd, Completion::finished(success, code));
+    }
+
+    fn task_interrupted(&self, id: usize, cmd: &str) {
+        self.complete(id, cmd, Completion::Interrupted);
+    }
+}
+
+impl ConsoleProgress {
+    fn complete(&self, id: usize, cmd: &str, result: Completion) {
+        let heading = self.state.lock().unwrap().finish(id, cmd, result);
         let Some(head) = heading else {
             if let Some(buf) = self.outputs.get(id) {
                 buf.lock().unwrap().clear();
@@ -57,7 +70,7 @@ impl Progress for ConsoleProgress {
         };
 
         if self.verbose {
-            println!("{head}");
+            let _ = writeln!(io::stdout().lock(), "{head}");
             return;
         }
 
@@ -68,7 +81,7 @@ impl Progress for ConsoleProgress {
         let mut buf = Vec::with_capacity(head.len() + 32);
         append_stream(&mut buf, head.as_bytes());
         tail.append_to(&mut buf);
-        print!("{}", String::from_utf8_lossy(&buf));
+        let _ = write!(io::stdout().lock(), "{}", String::from_utf8_lossy(&buf));
     }
 }
 

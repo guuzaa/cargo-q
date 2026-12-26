@@ -21,7 +21,7 @@ use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::fmt::Write;
 #[cfg(not(target_arch = "wasm32"))]
-use std::io;
+use std::io::{self, Write as _};
 
 /// cargo-q's own options, and the commands to run.
 #[derive(Debug, Default)]
@@ -99,7 +99,7 @@ impl Cli {
             Ok(Outcome::Help(help)) => print_help(help),
             Ok(Outcome::Version) => print_version(),
             Err(message) => {
-                eprintln!("{message}");
+                let _ = writeln!(io::stderr().lock(), "{message}");
                 std::process::exit(USAGE_EXIT_CODE);
             }
         }
@@ -307,7 +307,7 @@ impl Cli {
         }
         let routines = routines.map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
         for message in Routine::ambiguities(&routines) {
-            eprintln!("warning: {message}");
+            let _ = writeln!(io::stderr().lock(), "warning: {message}");
         }
         Executor::new(routines, options).execute()
     }

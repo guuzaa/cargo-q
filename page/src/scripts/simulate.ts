@@ -21,7 +21,7 @@ export interface RunOptions {
   timings: boolean;
 }
 
-export type TaskState = 'running' | 'ok' | 'fail' | 'skipped';
+export type TaskState = 'running' | 'ok' | 'fail' | 'interrupted' | 'skipped';
 
 /** What the simulation needs from whoever shows it. */
 export interface Host {
@@ -269,7 +269,7 @@ export async function runCargoQ(commands: Command[], options: RunOptions, host: 
   let pending = '';
   let onScreen = false;
 
-  const record = (task: Live, code: number | null) => {
+  const record = (task: Live, code: number) => {
     const stat = stats[task.index];
     const elapsed = clock - task.start;
     stat.runs += 1;
@@ -364,8 +364,9 @@ export async function runCargoQ(commands: Command[], options: RunOptions, host: 
 
   const interrupted = host.stopped();
   for (const task of running) {
-    record(task, null);
-    host.task(task.index, 'fail', task.round);
+    host.task(task.index, 'interrupted', task.round);
+    const round = rounds > 1 ? ` [round ${task.round + 1}/${rounds}]` : '';
+    out(`interrupted: ${display(task.command)}${round}\n`);
   }
   const attempted = Math.ceil(started / commands.length);
   // Leave the split view on the last attempted round.
@@ -375,7 +376,7 @@ export async function runCargoQ(commands: Command[], options: RunOptions, host: 
 
   let tail = fancy && onScreen ? '\r\x1b[J' : '';
   tail += pending;
-  if (options.timings && started > 0) {
+  if (options.timings && succeeded + failed > 0) {
     const seconds = (ms: number) => `${(ms / 1000).toFixed(3)}s`;
     tail += '\n';
     for (const stat of stats) {
@@ -397,15 +398,20 @@ export async function runCargoQ(commands: Command[], options: RunOptions, host: 
     }
   }
   if (rounds > 1) {
-    tail += `\nRounds: ${attempted - failedRounds} passed, ${failedRounds} failed, ${rounds - attempted} skipped\n`;
+    // Keep a real failure from earlier in the same -k round.
+    const partial = running.length > 0 && lastFailure !== attempted - 1;
+    const counted = attempted - Number(partial);
+    const stopped = partial ? ', 1 interrupted' : '';
+    tail += `\nRounds: ${counted - failedRounds} passed, ${failedRounds} failed${stopped}, ${rounds - attempted} skipped\n`;
     if (failedRounds) {
-      tail += `Failure rate: ${(100 * failedRounds / attempted).toFixed(1)}%\n`;
+      tail += `Failure rate: ${(100 * failedRounds / counted).toFixed(1)}%\n`;
       const rest = failedRounds > sample.length ? ` (+${failedRounds - sample.length} more)` : '';
       tail += `Failed rounds: #${sample.join(' #')}${rest}\n`;
     }
   }
   if (succeeded !== total) {
-    tail += `\n${succeeded} succeeded, ${started - succeeded} failed, ${total - started} skipped\n`;
+    const stopped = running.length ? `, ${running.length} interrupted` : '';
+    tail += `\n${succeeded} succeeded, ${failed} failed${stopped}, ${total - started} skipped\n`;
   }
   const status = interrupted
     ? paint(`${YELLOW}Interrupted${R}`)

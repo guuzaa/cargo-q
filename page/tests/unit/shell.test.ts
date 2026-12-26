@@ -67,11 +67,31 @@ describe('the shell', () => {
     vi.useFakeTimers();
     const page = makePage();
     const exited = page.nextExit();
-    await type(page, 'cargo q watch');
+    await type(page, 'cargo q --timings --repeat 3 watch check');
     await settle(200);
     page.terminal.send('\x03');
     await settle();
     expect(await exited).toBe(130);
+    expect(states(page)).toEqual(['interrupted', 'skipped']);
+    expect(page.terminal.text).toContain('Rounds: 0 passed, 0 failed, 1 interrupted, 2 skipped');
+    expect(page.terminal.text).toContain('0 succeeded, 0 failed, 1 interrupted, 5 skipped');
+    expect(page.terminal.text).not.toContain('Failure rate:');
+    expect(page.terminal.text).not.toContain('run(s), min ');
+  });
+
+  it('keeps an earlier failure when interrupted in the same round', async () => {
+    vi.useFakeTimers();
+    const page = makePage();
+    const exited = page.nextExit();
+    await type(page, 'cargo q -k --repeat 2 test watch');
+    await settle(3000);
+    page.terminal.send('\x03');
+    await settle();
+    expect(await exited).toBe(130);
+    expect(states(page)).toEqual(['fail', 'interrupted']);
+    expect(page.terminal.text).toContain('Rounds: 0 passed, 1 failed, 1 skipped');
+    expect(page.terminal.text).toContain('Failed rounds: #1');
+    expect(page.terminal.text).toContain('0 succeeded, 1 failed, 1 interrupted, 2 skipped');
   });
 
   it('completes a word with the tab', async () => {

@@ -23,14 +23,25 @@ impl Help {
 /// Print the help text, then end the process.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn print_help(help: Help) -> ! {
-    print!("{}", help.text());
-    std::process::exit(0);
+    print_and_exit(format_args!("{}", help.text()))
 }
 
 /// Print the version, then end the process.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn print_version() -> ! {
-    println!("cargo-q {}", crate::VERSION);
+    print_and_exit(format_args!("cargo-q {}\n", crate::VERSION))
+}
+
+// Like a dry run, these commands have no child status to preserve. Report
+// failure if stdout could not deliver the requested output.
+#[cfg(not(target_arch = "wasm32"))]
+fn print_and_exit(text: std::fmt::Arguments<'_>) -> ! {
+    use std::io::{self, Write};
+    let mut out = io::stdout().lock();
+    if let Err(error) = out.write_fmt(text).and_then(|()| out.flush()) {
+        let _ = writeln!(io::stderr().lock(), "{error}");
+        std::process::exit(1);
+    }
     std::process::exit(0);
 }
 
@@ -92,7 +103,8 @@ Options:
 
           By default cargo-q stops at the first failure, like `&&` in a shell. In parallel mode only queued commands are skipped; one already running is left to finish.
 
-          With `--repeat`, the later rounds run as well.
+          With `--repeat`, the later rounds run as well. If Cargo cannot start,
+          queued commands are skipped even with `--keep-going`.
 
   -n, --dry-run
           Print the commands that would run, without running them
@@ -101,7 +113,7 @@ Options:
 
       --timings
           Show elapsed time for each command in input order. With --repeat,
-          show the minimum, average and maximum across the runs that started.
+          show the minimum, average and maximum, excluding interrupted attempts.
 
       --strict
           Reject likely argument/command collisions before running anything.

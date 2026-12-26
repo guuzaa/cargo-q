@@ -82,7 +82,8 @@ cargo q --strict "run -- clean"  # passes clean to the program
 
 Parallel commands can block each other on Cargo's shared target directory
 lock. After a failure, running commands finish and queued commands are
-skipped unless you use `-k`.
+skipped unless you use `-k`. If Cargo cannot start, the queue stops
+even with `-k`.
 
 ## Reading the summary
 
@@ -92,9 +93,10 @@ cargo q -k --timings --repeat 20 "test --test exit_status"
 ```
 
 With `--repeat`, timings show the minimum, average and maximum per command
-over the attempts that started. A round fails if any command in it fails.
-The failure rate excludes skipped rounds. Each failure includes its round
-number and the summary lists the first eight failed rounds.
+across completed attempts. Interrupted commands are listed separately
+and excluded from timings. A round fails if any command in it fails,
+even if a later command is interrupted. The failure rate excludes skipped
+and interrupted rounds. The summary lists the first eight failed rounds.
 
 After multiple failures, the summary lists the affected commands in input
 order. For a command that failed several times, it gives the first failure
@@ -104,12 +106,13 @@ code and the number of failed attempts.
 
 Use the exit code in scripts and CI. With `-k`, the first failure still
 determines the result. When piping output, enable `set -o pipefail` in
-shells that support it.
+shells that support it. Closing the progress pipe early preserves the
+run's exit code. With `-v`, children inherit the pipe and handle it themselves.
 
 | Code | Meaning |
 | --- | --- |
 | `0` | All commands succeeded. |
-| `1` | cargo-q rejected a bare argument or could not start a command. |
+| `1` | Invalid command list, failed launch or unwritable help, version or dry-run output. |
 | `2` | Invalid cargo-q usage, such as conflicting flags. |
 | Child's exit code | First command to fail, e.g. `101` for a failed test. |
 | `128 + signal` | A signal terminated the command on Unix. |
