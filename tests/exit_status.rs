@@ -791,3 +791,101 @@ fn strict_rejects_the_whole_list_before_starting() {
         b"2 command(s), sequentially:\n  cargo run -- q\n  cargo check\n"
     );
 }
+
+#[test]
+fn timings_are_opt_in_and_keep_input_order_in_parallel() {
+    let output = cargo_q_output(&["--timings", "-p", "version", "locate-project", "--quiet"]);
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let times = stdout.split_once("Timings:\n").unwrap().1;
+    let mut lines = times.lines();
+    for command in ["cargo version", "cargo locate-project --quiet"] {
+        let (seconds, name) = lines.next().unwrap().trim().split_once("s  ").unwrap();
+        assert!(seconds.parse::<f64>().unwrap() >= 0.0);
+        assert_eq!(name, command);
+    }
+    assert!(lines.next().unwrap().starts_with("Finished 2 command(s)"));
+
+    let dry = cargo_q_output(&["--timings", "-n", "check", "--timings"]);
+    assert!(dry.status.success());
+    assert_eq!(
+        dry.stdout,
+        b"1 command(s), sequentially:\n  cargo check --timings\n"
+    );
+}
+
+#[test]
+fn repeat_is_counted_by_round_even_with_two_failures_per_round() {
+    let output = cargo_q_output_in(
+        outside_a_package(),
+        &[
+            "--timings",
+            "-k",
+            "--repeat",
+            "2",
+            "locate-project",
+            "metadata",
+            "version",
+        ],
+    );
+    assert_eq!(output.status.code(), Some(101));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("cargo version  2 run(s), min "), "{stdout}");
+    assert_eq!(stdout.matches(", avg ").count(), 3);
+    assert_eq!(stdout.matches(", max ").count(), 3);
+    assert_eq!(stdout.matches("[round 1/2]").count(), 2);
+    assert!(stdout.contains("Failed commands:\n  cargo locate-project  2/2 failed  first exit 101\n  cargo metadata  2/2 failed  first exit 101"), "{stdout}");
+    assert!(
+        stdout.contains("Rounds: 0 passed, 2 failed, 0 skipped"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("Failure rate: 100.0%\nFailed rounds: #1 #2\n"),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn repeat_stops_without_timing_skipped_commands() {
+    let output = cargo_q_output_in(
+        outside_a_package(),
+        &["--timings", "--repeat", "3", "locate-project", "version"],
+    );
+    assert_eq!(output.status.code(), Some(101));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(!stdout.contains("cargo version"), "{stdout}");
+    assert!(stdout.contains("Rounds: 0 passed, 1 failed, 2 skipped"));
+    assert!(stdout.contains("Failure rate: 100.0%"));
+}
+
+#[cfg(unix)]
+#[test]
+fn repeat_keeps_the_first_status_and_limits_the_failed_round_list() {
+    let dir = OutsidePackage::new();
+    let fake = write_script(
+        &dir.0,
+        "cargo-mixed",
+        r#"
+        if [ ! -f first ]; then touch first; exit 0; fi
+        if [ ! -f second ]; then touch second; exit 7; fi
+        exit 9
+    "#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_cargo-q"))
+        .args(["--repeat", "10", "-kv", "check"])
+        .current_dir(&dir.0)
+        .env("CARGO", fake)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(7));
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        text.contains("failed: cargo check (exit 9) [round 10/10]"),
+        "{text}"
+    );
+    assert!(text.contains("cargo check  9/10 failed  first exit 7"));
+    assert!(text.contains("Rounds: 1 passed, 9 failed, 0 skipped"));
+    assert!(text.contains("Failure rate: 90.0%"));
+    assert!(text.contains("Failed rounds: #2 #3 #4 #5 #6 #7 #8 #9 (+1 more)"));
+    assert!(!text.contains("Timings:"));
+}

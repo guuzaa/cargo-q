@@ -71,6 +71,7 @@ cargo q --strict "run -- clean"  # passes clean to the program
 
 | Flag | Effect |
 | --- | --- |
+| `--timings` | Show elapsed times in command order, including failures. |
 | `--strict` | Reject likely argument/command collisions (exit 1). |
 | `-n`, `--dry-run` | Print the commands without running them. |
 | `-k`, `--keep-going` | Continue after a failure, including later rounds. |
@@ -82,6 +83,22 @@ cargo q --strict "run -- clean"  # passes clean to the program
 Parallel commands can block each other on Cargo's shared target directory
 lock. After a failure, running commands finish and queued commands are
 skipped unless you use `-k`.
+
+## Reading the summary
+
+```bash
+cargo q --timings fmt --check clippy check test
+cargo q -k --timings --repeat 20 "test --test exit_status"
+```
+
+With `--repeat`, timings show the minimum, average and maximum per command
+over the attempts that started. A round fails if any command in it fails.
+The failure rate excludes skipped rounds. Each failure includes its round
+number and the summary lists the first eight failed rounds.
+
+After multiple failures, the summary lists the affected commands in input
+order. For a command that failed several times, it gives the first failure
+code and the number of failed attempts.
 
 ## Exit codes
 

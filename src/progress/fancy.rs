@@ -1,6 +1,6 @@
 //! Progress reporting for a "fancy" console, with progress bar etc.
 
-use super::{failure_line, print_summary, truncate, Progress, Tail};
+use super::{truncate, Progress, RunReport, Tail};
 use std::collections::VecDeque;
 use std::io::{self, IsTerminal, Write};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -43,8 +43,8 @@ const TIMEOUT_DELAY: Duration = Duration::from_millis(500);
 const CLEAR_FRAME: &[u8] = b"\r\x1b[K\n\x1b[J\x1b[A";
 
 impl ConsoleProgress {
-    pub fn new(total: usize, slots: usize) -> Self {
-        let state = FancyState::new(total);
+    pub fn new(total: usize, slots: usize, timings: bool) -> Self {
+        let state = FancyState::new(total, slots, timings);
         let dirty_cond = Arc::clone(&state.dirty_cond);
         let state = Arc::new(Mutex::new(state));
 
@@ -131,18 +131,9 @@ impl Progress for ConsoleProgress {
 
 impl Drop for ConsoleProgress {
     fn drop(&mut self) {
-        let (success, started, total, start_time) = {
-            let mut state = self.state.lock().unwrap();
-            state.cleanup();
-            (
-                state.done_count,
-                state.started_count,
-                state.total,
-                state.start_time,
-            )
-        };
+        self.state.lock().unwrap().cleanup();
         self.thread.take().unwrap().join().unwrap();
-        print_summary(success, started, total, start_time);
+        self.state.lock().unwrap().report.print();
     }
 }
 
@@ -158,29 +149,21 @@ struct FancyState {
     dirty: bool,
     dirty_cond: Arc<Condvar>,
 
-    total: usize,
-    done_count: usize,
-    failed_count: usize,
-    started_count: usize,
+    report: RunReport,
     /// Commands that are currently executing.
     /// Pushed to as tasks are started, so it's always in order of age.
     tasks: VecDeque<Task>,
-    start_time: Instant,
 }
 
 impl FancyState {
-    fn new(total: usize) -> Self {
+    fn new(total: usize, slots: usize, timings: bool) -> Self {
         Self {
             done: false,
             pending: Vec::new(),
             dirty: false,
             dirty_cond: Arc::new(Condvar::new()),
-            total,
-            done_count: 0,
-            failed_count: 0,
-            started_count: 0,
+            report: RunReport::new(total, slots, timings),
             tasks: VecDeque::new(),
-            start_time: Instant::now(),
         }
     }
 
@@ -192,7 +175,7 @@ impl FancyState {
     }
 
     fn task_started(&mut self, id: usize, cmd: &str) {
-        self.started_count += 1;
+        self.report.start(id);
         self.tasks.push_back(Task {
             id,
             start: Instant::now(),
@@ -214,18 +197,14 @@ impl FancyState {
             self.tasks.remove(pos);
         }
 
-        if success {
-            self.done_count += 1;
-            self.dirty();
+        self.dirty();
+        let Some(head) = self.report.finish(id, cmd, success, code) else {
             return;
-        }
-
-        self.failed_count += 1;
-        let _ = writeln!(&mut self.pending, "{}", failure_line(cmd, code));
+        };
+        let _ = writeln!(&mut self.pending, "{head}");
         if let Some(tail) = captured {
             tail.append_to(&mut self.pending);
         }
-        self.dirty();
     }
 
     fn cleanup(&mut self) {
@@ -240,11 +219,12 @@ impl FancyState {
         // Cursor-up counts one row per newline. Leave the last column unused
         // so a terminal that wraps immediately cannot add another row.
         let available = max_cols.saturating_sub(1);
-        let failed = self.failed_count;
-        let completed = self.done_count + failed;
+        let failed = self.report.failed;
+        let completed = self.report.succeeded + failed;
         let running = self.tasks.len();
         let buf = &mut self.pending;
-        let Some(status) = status_line(completed, running, failed, self.total, available) else {
+        let Some(status) = status_line(completed, running, failed, self.report.total, available)
+        else {
             // Clear the last frame once and keep printing failures while paused.
             return std::mem::take(buf);
         };
@@ -414,7 +394,7 @@ mod tests {
     #[test]
     fn cleanup_wakes_a_pending_refresh_and_flushes_failures_once() {
         for live_bar in [false, true] {
-            let state = Mutex::new(FancyState::new(1));
+            let state = Mutex::new(FancyState::new(1, 1, false));
             let mut guard = state.lock().unwrap();
             let changed = Arc::clone(&guard.dirty_cond);
             guard.task_started(0, "cargo test");
@@ -467,7 +447,7 @@ mod tests {
 
     #[test]
     fn every_live_line_fits_and_the_cursor_returns_to_the_top() {
-        let mut state = FancyState::new(100);
+        let mut state = FancyState::new(100, 100, false);
         for id in 0..10 {
             state.task_started(id, "cargo test\t--features=long-feature\nname");
         }
@@ -492,7 +472,7 @@ mod tests {
 
     #[test]
     fn resizing_pauses_only_the_overlay_and_clears_it_once() {
-        let mut state = FancyState::new(2);
+        let mut state = FancyState::new(2, 2, false);
         state.task_started(0, "cargo test");
         assert!(state.take_frame(80).starts_with(b"["));
         assert_eq!(state.take_frame(3), CLEAR_FRAME);

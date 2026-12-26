@@ -68,6 +68,12 @@ impl Cli {
         self.flags.contains(&Flag::NoFancy)
     }
 
+    /// Include per-command elapsed times in the summary.
+    #[must_use]
+    pub fn timings(&self) -> bool {
+        self.flags.contains(&Flag::Timings)
+    }
+
     /// Reject likely argument/command collisions when splitting the list.
     #[must_use]
     pub fn strict(&self) -> bool {
@@ -117,6 +123,7 @@ impl Cli {
             parallel: self.parallel(),
             keep_going: self.keep_going(),
             dry_run: self.dry_run(),
+            timings: self.timings(),
             fancy: !self.no_fancy(),
             repeat: self.repeat.unwrap_or(1),
         }
@@ -324,6 +331,7 @@ enum Flag {
     DryRun,
     NoFancy,
     Strict,
+    Timings,
     /// `--repeat`, whose value is kept in `Cli::repeat`.
     Repeat,
     /// `-h` or `--help`.
@@ -342,6 +350,7 @@ impl Flag {
             "--dry-run" => Self::DryRun,
             "--no-fancy" => Self::NoFancy,
             "--strict" => Self::Strict,
+            "--timings" => Self::Timings,
             "--repeat" => Self::Repeat,
             "--help" => Self::Help(Help::Long),
             "--version" => Self::Version,
@@ -375,6 +384,7 @@ impl Flag {
             Flag::DryRun => "--dry-run",
             Flag::NoFancy => "--no-fancy",
             Flag::Strict => "--strict",
+            Flag::Timings => "--timings",
             Flag::Repeat => "--repeat <N>",
             Flag::Help(Help::Short) => "-h",
             Flag::Help(Help::Long) => "--help",

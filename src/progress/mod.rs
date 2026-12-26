@@ -9,13 +9,13 @@ mod color;
 mod dumb;
 mod fancy;
 mod output;
+mod report;
 
 use crate::options::Options;
 pub(crate) use color::Colored;
 pub(crate) use output::Tail;
-use std::io::{self, Write};
+use report::RunReport;
 use std::sync::Arc;
-use std::time::Instant;
 
 /// Trait for command progress notifications.
 pub trait Progress: Send + Sync {
@@ -58,9 +58,14 @@ pub fn new(total: usize, slots: usize, options: Options) -> Arc<dyn Progress> {
     // it together with the overprinting display.
     color::set_enabled(tty && options.fancy);
     if want_fancy(tty, options.verbose, options.fancy) {
-        Arc::new(fancy::ConsoleProgress::new(total, slots))
+        Arc::new(fancy::ConsoleProgress::new(total, slots, options.timings))
     } else {
-        Arc::new(dumb::ConsoleProgress::new(total, slots, options.verbose))
+        Arc::new(dumb::ConsoleProgress::new(
+            total,
+            slots,
+            options.verbose,
+            options.timings,
+        ))
     }
 }
 
@@ -103,32 +108,6 @@ pub(crate) fn truncate(s: &str, mut max: usize) -> &str {
         max -= 1;
     }
     &s[..max]
-}
-
-pub(crate) fn print_summary(success: usize, started: usize, total: usize, start_time: Instant) {
-    let elapsed = start_time.elapsed().as_secs_f32();
-    let status = if crate::process::was_interrupted() {
-        "Interrupted".yellow()
-    } else if success == total {
-        "Finished".green()
-    } else {
-        "Failed".red()
-    };
-
-    let stdout = io::stdout();
-    let mut handle = stdout.lock();
-    if success != total {
-        writeln!(
-            handle,
-            "\n{} succeeded, {} failed, {} skipped",
-            success,
-            started.saturating_sub(success),
-            total.saturating_sub(started)
-        )
-        .expect("write stdio failed");
-    }
-    writeln!(handle, "{status} {total} command(s) in {elapsed:.2}s").expect("write stdio failed");
-    handle.flush().expect("flush stdio failed");
 }
 
 #[cfg(test)]

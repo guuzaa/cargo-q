@@ -47,6 +47,7 @@ Options:
   -p, --parallel    Run all commands at once instead of one after another (experimental)
   -k, --keep-going  Keep running the remaining commands after one fails
   -n, --dry-run     Print the commands that would run, without running them
+      --timings     Summarize elapsed time per command
       --strict      Reject likely argument/command collisions
       --no-fancy    Print plain output, without the overprinting status display
       --repeat <N>  Run the whole list of commands this many times
@@ -97,6 +98,10 @@ Options:
           Print the commands that would run, without running them
 
           Shows how a command line was split, since a bare token can be read as a new command rather than an argument.
+
+      --timings
+          Show elapsed time for each command in input order. With --repeat,
+          show the minimum, average and maximum across the runs that started.
 
       --strict
           Reject likely argument/command collisions before running anything.

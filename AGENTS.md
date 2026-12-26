@@ -38,7 +38,7 @@ failure's own code reaches the shell (101 from `cargo test`, 130 on Ctrl-C).
   `cargo q "build --features f1"`, `cargo q build --features=f1`.
 - A bare token that names no Cargo subcommand is an error:
   `error: 'feature1' is not a cargo subcommand`.
-- cargo-q's own options (`-v`, `-p`, `-k`, `-n`, `--no-fancy`, `--strict`, `--repeat N`)
+- cargo-q's own options (`-v`, `-p`, `-k`, `-n`, `--no-fancy`, `--strict`, `--timings`, `--repeat N`)
   count only before the first command. `--repeat` and `--parallel` conflict.
 - At least one command is required; `cargo q` alone exits 2.
 

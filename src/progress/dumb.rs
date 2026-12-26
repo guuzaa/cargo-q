@@ -1,46 +1,33 @@
 //! Progress reporting for a "dumb" console, without any overprinting.
 
-use super::{append_stream, failure_line, print_summary, Colored, Progress, Tail};
+use super::{append_stream, Colored, Progress, RunReport, Tail};
 use std::io::{self, Write};
 use std::sync::Mutex;
-use std::time::Instant;
 
 /// Progress implementation for "dumb" console, without any overprinting.
 pub struct ConsoleProgress {
     verbose: bool,
-    state: Mutex<DumbState>,
+    state: Mutex<RunReport>,
     outputs: Vec<Mutex<Tail>>,
 }
 
-struct DumbState {
-    total: usize,
-    success_count: usize,
-    started_count: usize,
-    start_time: Instant,
-}
-
 impl ConsoleProgress {
-    pub fn new(total: usize, slots: usize, verbose: bool) -> Self {
+    pub fn new(total: usize, slots: usize, verbose: bool, timings: bool) -> Self {
         Self {
             verbose,
-            state: Mutex::new(DumbState {
-                total,
-                success_count: 0,
-                started_count: 0,
-                start_time: Instant::now(),
-            }),
+            state: Mutex::new(RunReport::new(total, slots, timings)),
             outputs: (0..slots).map(|_| Mutex::new(Tail::new())).collect(),
         }
     }
 }
 
 impl Progress for ConsoleProgress {
-    fn task_started(&self, _id: usize, cmd: &str) {
+    fn task_started(&self, id: usize, cmd: &str) {
         let mut state = self.state.lock().unwrap();
-        state.started_count += 1;
+        state.start(id);
         println!(
             "{} {}",
-            format!("[{}/{}]", state.started_count, state.total).bold(),
+            format!("[{}/{}]", state.started, state.total).bold(),
             cmd
         );
     }
@@ -61,16 +48,16 @@ impl Progress for ConsoleProgress {
     }
 
     fn task_finished(&self, id: usize, cmd: &str, success: bool, code: Option<i32>) {
-        if success {
-            self.state.lock().unwrap().success_count += 1;
+        let heading = self.state.lock().unwrap().finish(id, cmd, success, code);
+        let Some(head) = heading else {
             if let Some(buf) = self.outputs.get(id) {
                 buf.lock().unwrap().clear();
             }
             return;
-        }
+        };
 
         if self.verbose {
-            println!("failed: {cmd}");
+            println!("{head}");
             return;
         }
 
@@ -78,7 +65,6 @@ impl Progress for ConsoleProgress {
             .outputs
             .get(id)
             .map_or_else(Tail::new, |buf| buf.lock().unwrap().take());
-        let head = failure_line(cmd, code);
         let mut buf = Vec::with_capacity(head.len() + 32);
         append_stream(&mut buf, head.as_bytes());
         tail.append_to(&mut buf);
@@ -88,13 +74,7 @@ impl Progress for ConsoleProgress {
 
 impl Drop for ConsoleProgress {
     fn drop(&mut self) {
-        let state = self.state.lock().unwrap();
-        print_summary(
-            state.success_count,
-            state.started_count,
-            state.total,
-            state.start_time,
-        );
+        self.state.lock().unwrap().print();
     }
 }
 
@@ -105,7 +85,7 @@ mod tests {
 
     impl ConsoleProgress {
         fn success_count(&self) -> usize {
-            self.state.lock().unwrap().success_count
+            self.state.lock().unwrap().succeeded
         }
 
         fn total(&self) -> usize {
@@ -115,7 +95,7 @@ mod tests {
 
     #[test]
     fn tracks_count() {
-        let progress = ConsoleProgress::new(4, 4, false);
+        let progress = ConsoleProgress::new(4, 4, false, false);
         assert_eq!(progress.success_count(), 0);
         assert_eq!(progress.total(), 4);
 
@@ -141,7 +121,7 @@ mod tests {
     /// again by the time the next round reaches it.
     #[test]
     fn a_slot_is_empty_again_after_a_command_finished() {
-        let progress = ConsoleProgress::new(2, 2, false);
+        let progress = ConsoleProgress::new(2, 2, false, false);
 
         progress.task_started(0, "check");
         progress.task_output(0, b"some output");

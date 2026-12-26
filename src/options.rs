@@ -21,6 +21,8 @@ pub struct Options {
     pub keep_going: bool,
     /// Print the commands that would run, and run nothing.
     pub dry_run: bool,
+    /// Include per-command elapsed times in the summary.
+    pub timings: bool,
     /// Allow the overprinting "fancy" console, and the colored captured
     /// output that goes with it, on a terminal.
     pub fancy: bool,
@@ -41,6 +43,7 @@ impl Default for Options {
             parallel: false,
             keep_going: false,
             dry_run: false,
+            timings: false,
             fancy: true,
             repeat: 1,
         }
