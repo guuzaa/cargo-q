@@ -38,6 +38,7 @@ export interface Settings {
   keepGoing: boolean;
   dryRun: boolean;
   noFancy: boolean;
+  timings: boolean;
   /** How many rounds the list runs: one without `--repeat`. */
   repeat: number;
 }

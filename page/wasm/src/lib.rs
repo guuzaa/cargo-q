@@ -109,7 +109,7 @@ pub extern "C" fn cq_well_known_len() -> usize {
 /// ```text
 /// {"options":["--dry-run"],"commands":[{"name":"build","args":["-r"]}],
 ///  "settings":{"verbose":false,"parallel":false,"keepGoing":false,
-///              "dryRun":true,"noFancy":false,"repeat":1},
+///              "dryRun":true,"noFancy":false,"timings":false,"repeat":1},
 ///  "plan":"1 command(s), sequentially:\n  cargo build -r\n",
 ///  "exitCode":null,"warning":null,"error":null,"help":null,"version":null}
 /// ```

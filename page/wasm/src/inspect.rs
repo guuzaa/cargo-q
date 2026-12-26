@@ -91,12 +91,13 @@ fn to_json(inspection: &Inspection) -> String {
 
     let settings = &inspection.settings;
     json.push_str(&format!(
-        "],\"settings\":{{\"verbose\":{},\"parallel\":{},\"keepGoing\":{},\"dryRun\":{},\"noFancy\":{},\"repeat\":{}}}",
+        "],\"settings\":{{\"verbose\":{},\"parallel\":{},\"keepGoing\":{},\"dryRun\":{},\"noFancy\":{},\"timings\":{},\"repeat\":{}}}",
         settings.verbose,
         settings.parallel,
         settings.keep_going,
         settings.dry_run,
         !settings.fancy,
+        settings.timings,
         settings.repeat,
     ));
 

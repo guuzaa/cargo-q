@@ -8,6 +8,7 @@
 - The CLI and playground warn when a command follows a trailing `--` or a common value flag such as `--features`. Use `--strict` to reject these splits before execution (exit 1). The library exposes `Cli::strict` and `Routine::ambiguities`.
 
 ### Changed
+- The playground simulates timings and failure summaries, keeps the last attempted round visible after a failure and schedules commands without allocating a queue for every round.
 - **Breaking (library)** Added `Options::timings`. Include `timings: false` or use `..Options::default()` in struct literals.
 - Only the initial Cargo subcommand marker is removed. A standalone `q` following a command now passes through as an argument, including in `cargo q run -- q`.
 

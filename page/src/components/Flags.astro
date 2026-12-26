@@ -9,6 +9,8 @@ const flags = [
   { flag: '-v', long: '--verbose', what: 'Show the output of each Cargo command.', line: 'cargo q -v check run' },
   { flag: '--repeat <N>', what: 'Run the whole sequence N times.', line: 'cargo q --repeat 3 check' },
   { flag: '--no-fancy', what: 'Print plain lines for CI logs and agents.', line: 'cargo q --no-fancy fmt check test' },
+  { flag: '--timings', what: 'Show elapsed time for each command.', line: 'cargo q --timings fmt check' },
+  { flag: '--strict', what: 'Reject likely argument mix-ups before running.', line: 'cargo q --strict run -- clean' },
 ];
 const plans = await Promise.all(flags.map((f) => dryRun(f.line)));
 ---
@@ -19,7 +21,7 @@ const plans = await Promise.all(flags.map((f) => dryRun(f.line)));
     Flags
   </h2>
   <p class="mt-3 text-sand-300">Put these flags before the first command. Flags after a command belong to that command.</p>
-  <div class="mt-6 grid items-start gap-4 md:grid-cols-2 lg:grid-cols-3">
+  <div class="mt-6 grid items-start gap-4 md:grid-cols-2">
     {flags.map((f, i) => (
       <article class="min-w-0 rounded-xl border border-sand-line bg-ink-850 p-5">
         <h3 class="flex items-center gap-3 font-mono font-bold text-rust-500">

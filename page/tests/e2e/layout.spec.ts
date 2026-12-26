@@ -41,7 +41,7 @@ test('on a phone the flag cards are not crushed together', async ({ page }) => {
   // then: every flag card is wide enough to read
   const cards = page.locator(`${FLAGS} article`);
   const count = await cards.count();
-  expect(count).toBe(6);
+  expect(count).toBe(8);
   for (let i = 0; i < count; i += 1) {
     const box = await cards.nth(i).boundingBox();
     expect(box?.width ?? 0).toBeGreaterThanOrEqual(300);

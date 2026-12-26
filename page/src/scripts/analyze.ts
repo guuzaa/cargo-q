@@ -188,6 +188,7 @@ function sameInspection(a: Inspection, b: Inspection): boolean {
     x.keepGoing === y.keepGoing &&
     x.dryRun === y.dryRun &&
     x.noFancy === y.noFancy &&
+    x.timings === y.timings &&
     x.repeat === y.repeat
   );
 }

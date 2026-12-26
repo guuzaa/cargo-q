@@ -117,3 +117,23 @@ describe('the shell', () => {
     expect(page.live.textContent).toBe('cargo q runs 2 commands: fmt, check');
   });
 });
+
+it('reports timings and counts a failed round once', async () => {
+  vi.useFakeTimers();
+  const page = makePage();
+  expect(await run(page, 'cargo q --timings --repeat 2 -k test t check')).toBe(101);
+  const text = page.terminal.text;
+  expect(text).toContain('cargo check  2 run(s), min ');
+  expect(text).toContain('failed: cargo test (exit 101) [round 2/2]');
+  expect(text).toContain('Failed commands:\n  cargo test  2/2 failed  first exit 101');
+  expect(text).toContain('Rounds: 0 passed, 2 failed, 0 skipped');
+  expect(text).toContain('Failed rounds: #1 #2');
+});
+
+it('stops a long repeat on the first failure without losing the failed command', async () => {
+  vi.useFakeTimers();
+  const page = makePage();
+  expect(await run(page, 'cargo q --repeat 10000 test build')).toBe(101);
+  expect(states(page)).toEqual(['fail', 'skipped']);
+  expect(page.terminal.text).toContain('Rounds: 0 passed, 1 failed, 9999 skipped');
+});

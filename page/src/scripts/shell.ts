@@ -41,7 +41,7 @@ const ROLE: Record<Role, string> = {
 
 const PROMPT_TEXT = '~/cargo-q ❯ ';
 
-const CARGOQ_FLAGS = ['--verbose', '--parallel', '--keep-going', '--dry-run', '--no-fancy', '--strict', '--repeat', '--help', '--version'];
+const CARGOQ_FLAGS = ['--verbose', '--parallel', '--keep-going', '--dry-run', '--no-fancy', '--strict', '--timings', '--repeat', '--help', '--version'];
 const CARGO_FLAGS = ['--release', '--no-run', '--all-targets', '--workspace', '--check', '--features=', '--lib', '--locked', '--quiet'];
 
 /** What the shell tells the page around it. */
@@ -605,6 +605,7 @@ export class Shell {
       fancy: !settings.noFancy,
       verbose: settings.verbose,
       repeat: settings.repeat,
+      timings: settings.timings,
     };
     this.events.run(inspection, options);
     return { code: await runCargoQ(inspection.commands, options, this.host()), cargoQ: true };

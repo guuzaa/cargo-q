@@ -18,6 +18,7 @@ export interface RunOptions {
   fancy: boolean;
   verbose: boolean;
   repeat: number;
+  timings: boolean;
 }
 
 export type TaskState = 'running' | 'ok' | 'fail' | 'skipped';
@@ -247,11 +248,16 @@ export async function runCargoQ(commands: Command[], options: RunOptions, host: 
   const paint = (text: string) => (color ? text : stripAnsi(text));
 
   const rounds = options.parallel ? 1 : Math.max(1, options.repeat);
-  const queue: Job[] = [];
-  for (let round = 0; round < rounds; round += 1) {
-    commands.forEach((command, index) => queue.push({ command, index, round }));
-  }
-  const total = queue.length;
+  // Compute the next job from its position. Even a large repeat count
+  // needs only one set of command statistics and the current live jobs.
+  const total = commands.length * rounds;
+  const stats = commands.map((command) => ({
+    name: display(command), runs: 0, failures: 0, firstCode: null as number | null,
+    min: Infinity, max: 0, sum: 0,
+  }));
+  const sample: number[] = [];
+  let failedRounds = 0;
+  let lastFailure = -1;
   const slots = options.parallel ? Math.min(commands.length, 8) : 1;
   const running: Live[] = [];
 
@@ -262,6 +268,25 @@ export async function runCargoQ(commands: Command[], options: RunOptions, host: 
   let firstCode: number | null = null;
   let pending = '';
   let onScreen = false;
+
+  const record = (task: Live, code: number | null) => {
+    const stat = stats[task.index];
+    const elapsed = clock - task.start;
+    stat.runs += 1;
+    stat.sum += elapsed;
+    stat.min = Math.min(stat.min, elapsed);
+    stat.max = Math.max(stat.max, elapsed);
+    if (code === 0) return;
+
+    stat.failures += 1;
+    stat.firstCode ??= code;
+    failed += 1;
+    if (lastFailure !== task.round) {
+      lastFailure = task.round;
+      failedRounds += 1;
+      if (sample.length < 8) sample.push(task.round + 1);
+    }
+  };
 
   const frame = () => {
     const cols = host.cols();
@@ -296,8 +321,9 @@ export async function runCargoQ(commands: Command[], options: RunOptions, host: 
   };
 
   for (;;) {
-    while (running.length < slots && queue.length > 0 && !host.stopped() && (options.keepGoing || failed === 0)) {
-      const job = queue.shift()!;
+    while (running.length < slots && started < total && !host.stopped() && (options.keepGoing || failed === 0)) {
+      const index = started % commands.length;
+      const job = { index, command: commands[index], round: Math.floor(started / commands.length) };
       started += 1;
       running.push({ ...job, script: script(job.command), start: clock, shown: 0 });
       host.task(job.index, 'running', job.round);
@@ -322,29 +348,61 @@ export async function runCargoQ(commands: Command[], options: RunOptions, host: 
       if (clock - task.start < duration) continue;
 
       running.splice(running.indexOf(task), 1);
+      record(task, code);
       if (code === 0) {
         succeeded += 1;
         host.task(task.index, 'ok', task.round);
         continue;
       }
-      failed += 1;
       firstCode ??= code;
       host.task(task.index, 'fail', task.round);
-      if (verbose) {
-        out(`failed: ${display(task.command)}\n`);
-      } else {
-        out(`failed: ${display(task.command)} (exit ${code})\n`);
-        if (lines.length > 0) out(`${lines.map(paint).join('\n')}\n`);
-      }
+      const round = rounds > 1 ? ` [round ${task.round + 1}/${rounds}]` : '';
+      out(`failed: ${display(task.command)} (exit ${code})${round}\n`);
+      if (!verbose && lines.length > 0) out(`${lines.map(paint).join('\n')}\n`);
     }
   }
 
   const interrupted = host.stopped();
-  for (const task of running) host.task(task.index, 'fail', task.round);
-  for (const job of queue) host.task(job.index, 'skipped', job.round);
+  for (const task of running) {
+    record(task, null);
+    host.task(task.index, 'fail', task.round);
+  }
+  const attempted = Math.ceil(started / commands.length);
+  // Leave the split view on the last attempted round.
+  for (let i = started; i < attempted * commands.length; i += 1) {
+    host.task(i % commands.length, 'skipped', attempted - 1);
+  }
 
   let tail = fancy && onScreen ? '\r\x1b[J' : '';
   tail += pending;
+  if (options.timings && started > 0) {
+    const seconds = (ms: number) => `${(ms / 1000).toFixed(3)}s`;
+    tail += '\nTimings:\n';
+    for (const stat of stats) {
+      if (!stat.runs) continue;
+      tail += rounds === 1
+        ? `  ${seconds(stat.sum)}  ${stat.name}\n`
+        : `  ${stat.name}  ${stat.runs} run(s), min ${seconds(stat.min)}, avg ${seconds(stat.sum / stat.runs)}, max ${seconds(stat.max)}\n`;
+    }
+  }
+  if (failed > 1) {
+    tail += '\nFailed commands:\n';
+    for (const stat of stats) {
+      if (!stat.failures) continue;
+      tail += `  ${stat.name}`;
+      if (rounds > 1) tail += `  ${stat.failures}/${stat.runs} failed`;
+      if (stat.firstCode !== null) tail += `  ${stat.failures > 1 ? 'first exit' : 'exit'} ${stat.firstCode}`;
+      tail += '\n';
+    }
+  }
+  if (rounds > 1) {
+    tail += `\nRounds: ${attempted - failedRounds} passed, ${failedRounds} failed, ${rounds - attempted} skipped\n`;
+    if (failedRounds) {
+      tail += `Failure rate: ${(100 * failedRounds / attempted).toFixed(1)}%\n`;
+      const rest = failedRounds > sample.length ? ` (+${failedRounds - sample.length} more)` : '';
+      tail += `Failed rounds: #${sample.join(' #')}${rest}\n`;
+    }
+  }
   if (succeeded !== total) {
     tail += `\n${succeeded} succeeded, ${started - succeeded} failed, ${total - started} skipped\n`;
   }

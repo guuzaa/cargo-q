@@ -12,7 +12,7 @@ describe("cargo-q's parser", () => {
     const result = parser.inspect(['cargo', 'q', '-vpk', '--no-fancy', 'check']);
     expect(result.options).toEqual(['--verbose', '--parallel', '--keep-going', '--no-fancy']);
     expect(result.settings).toEqual({
-      verbose: false, parallel: true, keepGoing: true, dryRun: false, noFancy: true, repeat: 1,
+      verbose: false, parallel: true, keepGoing: true, dryRun: false, noFancy: true, timings: false, repeat: 1,
     });
     expect(result.warning).toContain('running quietly');
     expect(parser.inspect(['cargo', 'q', '-vp', 'check', 'unknown-token']).warning).toBeNull();
