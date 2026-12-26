@@ -797,13 +797,15 @@ fn timings_are_opt_in_and_keep_input_order_in_parallel() {
     let output = cargo_q_output(&["--timings", "-p", "version", "locate-project", "--quiet"]);
     assert!(output.status.success(), "{output:?}");
     let stdout = String::from_utf8(output.stdout).unwrap();
-    let times = stdout.split_once("Timings:\n").unwrap().1;
+    assert!(!stdout.contains("Timings:"), "{stdout}");
+    let times = stdout.split_once("\n\n").unwrap().1;
     let mut lines = times.lines();
     for command in ["cargo version", "cargo locate-project --quiet"] {
         let (seconds, name) = lines.next().unwrap().trim().split_once("s  ").unwrap();
         assert!(seconds.parse::<f64>().unwrap() >= 0.0);
         assert_eq!(name, command);
     }
+    assert_eq!(lines.next(), Some(""));
     assert!(lines.next().unwrap().starts_with("Finished 2 command(s)"));
 
     let dry = cargo_q_output(&["--timings", "-n", "check", "--timings"]);
@@ -887,5 +889,5 @@ fn repeat_keeps_the_first_status_and_limits_the_failed_round_list() {
     assert!(text.contains("Rounds: 1 passed, 9 failed, 0 skipped"));
     assert!(text.contains("Failure rate: 90.0%"));
     assert!(text.contains("Failed rounds: #2 #3 #4 #5 #6 #7 #8 #9 (+1 more)"));
-    assert!(!text.contains("Timings:"));
+    assert!(!text.contains("run(s), min "));
 }

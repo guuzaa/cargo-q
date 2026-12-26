@@ -139,7 +139,7 @@ impl RunReport {
         };
 
         if self.timings && self.started > 0 {
-            writeln!(out, "\nTimings:")?;
+            writeln!(out)?;
             for cmd in self.commands.iter().filter(|c| c.runs > 0) {
                 if self.rounds > 1 {
                     writeln!(
@@ -154,6 +154,9 @@ impl RunReport {
                 } else {
                     writeln!(out, "  {:.3}s  {}", cmd.elapsed.as_secs_f64(), cmd.name)?;
                 }
+            }
+            if self.rounds == 1 && self.succeeded == self.total {
+                writeln!(out)?;
             }
         }
         if self.failed > 1 {

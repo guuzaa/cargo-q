@@ -377,13 +377,14 @@ export async function runCargoQ(commands: Command[], options: RunOptions, host: 
   tail += pending;
   if (options.timings && started > 0) {
     const seconds = (ms: number) => `${(ms / 1000).toFixed(3)}s`;
-    tail += '\nTimings:\n';
+    tail += '\n';
     for (const stat of stats) {
       if (!stat.runs) continue;
       tail += rounds === 1
         ? `  ${seconds(stat.sum)}  ${stat.name}\n`
         : `  ${stat.name}  ${stat.runs} run(s), min ${seconds(stat.min)}, avg ${seconds(stat.sum / stat.runs)}, max ${seconds(stat.max)}\n`;
     }
+    if (rounds === 1 && succeeded === total) tail += '\n';
   }
   if (failed > 1) {
     tail += '\nFailed commands:\n';

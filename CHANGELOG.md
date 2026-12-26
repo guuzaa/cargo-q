@@ -2,7 +2,7 @@
 
 ## [0.9.0] - 2026-12-26
 ### Added
-- `--timings` shows elapsed times in command order. Repeated runs show the minimum, average and maximum per command. Skipped commands contribute no timings.
+- `--timings` lists elapsed times in command order without a heading. Repeated runs show the minimum, average and maximum per command. Skipped commands contribute no timings.
 - Repeated runs report passed, failed and skipped rounds. Failures include their round number, with the failure rate and first eight failed rounds in the summary.
 - Multiple failures are summarized by command, including the first failure code for each. Verbose failure messages now include the exit code too.
 - The CLI and playground warn when a command follows a trailing `--` or a common value flag such as `--features`. Use `--strict` to reject these splits before execution (exit 1). The library exposes `Cli::strict` and `Routine::ambiguities`.

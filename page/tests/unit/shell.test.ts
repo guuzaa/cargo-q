@@ -123,6 +123,7 @@ it('reports timings and counts a failed round once', async () => {
   const page = makePage();
   expect(await run(page, 'cargo q --timings --repeat 2 -k test t check')).toBe(101);
   const text = page.terminal.text;
+  expect(text).not.toContain('Timings:');
   expect(text).toContain('cargo check  2 run(s), min ');
   expect(text).toContain('failed: cargo test (exit 101) [round 2/2]');
   expect(text).toContain('Failed commands:\n  cargo test  2/2 failed  first exit 101');
