@@ -58,19 +58,23 @@ const compiling = verb('Compiling', `cargo-q v0.1.0 (${ROOT})`);
 const finished = (profile: string, ms: number) =>
   verb('Finished', `\`${profile}\` profile [${profile === 'release' || profile === 'bench' ? 'optimized' : 'unoptimized + debuginfo'}] target(s) in ${(ms / 1000).toFixed(2)}s`);
 
-/** The options of cargo that take a value. */
-const TAKES_VALUE = new Map([
-  ['--features', '--features <FEATURES>'],
-  ['-F', '--features <FEATURES>'],
-  ['-p', '--package [<SPEC>]'],
-  ['--package', '--package [<SPEC>]'],
-  ['--bin', '--bin [<NAME>]'],
-  ['--test', '--test [<NAME>]'],
-  ['--example', '--example [<NAME>]'],
-  ['--target', '--target [<TRIPLE>]'],
-  ['--profile', '--profile <PROFILE-NAME>'],
-  ['-j', '--jobs <N>'],
-  ['--jobs', '--jobs <N>'],
+// Cargo's argument parser rejects missing required values with 1.
+// Options with an optional value reach Cargo's own validation (101).
+const MISSING_VALUE = new Map<string, { usage: string; code: 1 | 101 }>([
+  ['--features', { usage: '--features <FEATURES>', code: 1 }],
+  ['-F', { usage: '--features <FEATURES>', code: 1 }],
+  ['--profile', { usage: '--profile <PROFILE-NAME>', code: 1 }],
+  ['--target-dir', { usage: '--target-dir <DIRECTORY>', code: 1 }],
+  ['--manifest-path', { usage: '--manifest-path <PATH>', code: 1 }],
+  ['-j', { usage: '--jobs <N>', code: 1 }],
+  ['--jobs', { usage: '--jobs <N>', code: 1 }],
+  ['-p', { usage: '--package [<SPEC>]', code: 101 }],
+  ['--package', { usage: '--package [<SPEC>]', code: 101 }],
+  ['--bin', { usage: '--bin [<NAME>]', code: 101 }],
+  ['--test', { usage: '--test [<NAME>]', code: 101 }],
+  ['--bench', { usage: '--bench [<NAME>]', code: 101 }],
+  ['--example', { usage: '--example [<NAME>]', code: 101 }],
+  ['--target', { usage: '--target [<TRIPLE>]', code: 101 }],
 ]);
 
 const jitter = (ms: number) => Math.round(ms * (0.85 + Math.random() * 0.3));
@@ -79,12 +83,13 @@ const jitter = (ms: number) => Math.round(ms * (0.85 + Math.random() * 0.3));
 export function script(command: Command): Script {
   const { name, args } = command;
   const last = args[args.length - 1];
-  if (last !== undefined && TAKES_VALUE.has(last)) {
+  const missing = last === undefined ? undefined : MISSING_VALUE.get(last);
+  if (missing && !args.includes('--')) {
     return {
       duration: 140,
-      code: 1,
+      code: missing.code,
       lines: [
-        `${ERR}error${R}: a value is required for '${YELLOW}${TAKES_VALUE.get(last)}${R}' but none was supplied`,
+        `${ERR}error${R}: a value is required for '${YELLOW}${missing.usage}${R}' but none was supplied`,
         '',
         `For more information, try '${BOLD}--help${R}'.`,
       ],

@@ -116,7 +116,10 @@ run's exit code. With `-v`, children inherit the pipe and handle it themselves.
 | `2` | Invalid cargo-q usage, such as conflicting flags. |
 | Child's exit code | First command to fail, e.g. `101` for a failed test. |
 | `128 + signal` | A signal terminated the command on Unix. |
-| `130` | Interrupted with Ctrl+C. |
+| `130` | Interrupted with Ctrl+C, or cargo-q received SIGTERM or SIGHUP on Unix. |
+
+On Unix, SIGTERM sent only to a child is a command failure (143).
+With `-k`, the remaining commands still run.
 
 ## License
 

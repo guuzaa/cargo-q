@@ -63,6 +63,33 @@ describe('the shell', () => {
     expect(page.root.querySelector('.pill-error')?.textContent).toContain('is not a cargo subcommand');
   });
 
+  it.each([
+    ['--features', 1], ['-F', 1], ['--jobs', 1], ['-j', 1], ['--profile', 1],
+    ['--target-dir', 1], ['--manifest-path', 1],
+    ['--package', 101], ['-p', 101], ['--bin', 101], ['--test', 101],
+    ['--bench', 101], ['--example', 101], ['--target', 101],
+  ])('stops when cargo build lacks a value for %s', async (flag, code) => {
+    vi.useFakeTimers();
+    const page = makePage();
+    expect(await run(page, `cargo q build ${flag} check`)).toBe(code);
+    expect(states(page)).toEqual(['fail', 'skipped']);
+    expect(page.terminal.text).toContain(`failed: cargo build ${flag} (exit ${code})`);
+  });
+
+  it('keeps the first missing-value error with -k', async () => {
+    vi.useFakeTimers();
+    const page = makePage();
+    expect(await run(page, 'cargo q -k build --bench build --manifest-path check')).toBe(101);
+    expect(states(page)).toEqual(['fail', 'fail', 'ok']);
+  });
+
+  it('accepts supplied values and passes options after -- to the program', async () => {
+    vi.useFakeTimers();
+    const page = makePage();
+    expect(await run(page, 'cargo q "build --bench parse" check --target-dir=out run -- --bench')).toBe(0);
+    expect(states(page)).toEqual(['ok', 'ok', 'ok']);
+  });
+
   it('stops a run that never ends', async () => {
     vi.useFakeTimers();
     const page = makePage();

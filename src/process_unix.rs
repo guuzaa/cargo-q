@@ -43,10 +43,12 @@ pub fn signal_child(child: Tracked, signal: Signal) {
     }
 }
 
-/// Whether the child was stopped by an interrupt.
+/// A child can receive Ctrl-C before our handler runs. SIGTERM sent
+/// only to the child is a command failure (143). A signal to cargo-q
+/// itself is already handled by the process-wide interrupt handler.
 pub fn signaled_interrupt(status: ExitStatus) -> bool {
     use std::os::unix::process::ExitStatusExt;
-    matches!(status.signal(), Some(libc::SIGINT | libc::SIGTERM))
+    status.signal() == Some(libc::SIGINT)
 }
 
 /// A pollable child exit notification. Older kernels and sandboxes can

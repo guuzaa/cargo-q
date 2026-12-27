@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.9.0] - 2026-12-26
+## [0.9.0] - 2026-12-27
 ### Added
 - `--timings` lists elapsed times in command order without a heading. Repeated runs show the minimum, average and maximum per command. Skipped commands contribute no timings.
 - Repeated runs report passed, failed and skipped rounds. Failures include their round number, with the failure rate and first eight failed rounds in the summary.
@@ -13,6 +13,8 @@
 - Only the initial Cargo subcommand marker is removed. A standalone `q` following a command now passes through as an argument, including in `cargo q run -- q`.
 
 ### Fixed
+- On Unix, SIGTERM sent only to a child counts as a command failure (exit 143). The run preserves earlier failures, parallel results and timings, and `--keep-going` continues. SIGTERM sent to cargo-q still stops the run with exit 130.
+- The playground now fails on missing values for `--bench`, `--target-dir` and `--manifest-path`, matches Cargo's missing-value exit codes for build options, and leaves arguments after `--` to the program.
 - Closing the progress pipe early no longer causes a panic or overrides the run's exit code. Help, version and dry-run output return 1 on write failure.
 - If Cargo cannot start, parallel workers stop taking queued commands even with `--keep-going`. Running commands finish and the first error still determines the exit code.
 - The CLI and playground report interrupted commands separately and exclude them from timings. An interrupted round no longer increases the failure rate. A round with an earlier failure still counts as failed. Library observers can override `Progress::task_interrupted` or keep the default `task_finished` callback.

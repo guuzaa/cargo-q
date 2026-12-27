@@ -410,9 +410,70 @@ fn interrupt_during_name_resolution_exits_interrupted() {
     assert!(output.stderr.is_empty(), "{output:?}");
 }
 
-/// SIGTERM must take the same path as Ctrl-C: the handler kills the cargo
-/// process group, and cargo-q exits 130 (`Termination::Interrupted`) instead
-/// of leaving that child running.
+#[cfg(unix)]
+fn child_sigterm(args: &[&str], expected: i32) -> String {
+    let dir = outside_a_package();
+    let fake = write_script(
+        &dir.0,
+        "cargo",
+        r#"
+        case "$1" in
+            fmt) kill -TERM $$ ;;
+            test) exit 17 ;;
+            check) exit 0 ;;
+        esac
+        "#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_cargo-q"))
+        .current_dir(&dir.0)
+        .env("CARGO", fake)
+        .args(args)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(expected), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("failed: cargo fmt (exit 143)"), "{stdout}");
+    assert!(!stdout.contains("interrupted"), "{stdout}");
+    stdout
+}
+
+#[cfg(unix)]
+#[test]
+fn child_sigterm_counts_as_a_failure_in_each_round() {
+    let stdout = child_sigterm(&["-k", "--timings", "--repeat=2", "fmt", "check"], 143);
+    assert!(stdout.contains("cargo fmt  2 run(s), min "), "{stdout}");
+    assert!(stdout.contains("cargo check  2 run(s), min "), "{stdout}");
+    assert!(
+        stdout.contains("Rounds: 0 passed, 2 failed, 0 skipped"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("Failure rate: 100.0%"), "{stdout}");
+}
+
+#[cfg(unix)]
+#[test]
+fn child_sigterm_preserves_parallel_results() {
+    let stdout = child_sigterm(&["-pk", "--timings", "fmt", "check"], 143);
+    assert!(
+        stdout.contains("1 succeeded, 1 failed, 0 skipped"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("s  cargo fmt\n"), "{stdout}");
+    assert!(stdout.contains("s  cargo check\n"), "{stdout}");
+}
+
+#[cfg(unix)]
+#[test]
+fn child_sigterm_keeps_the_first_failure_and_continues() {
+    let stdout = child_sigterm(&["-kv", "test", "fmt", "check"], 17);
+    assert!(
+        stdout.contains("1 succeeded, 2 failed, 0 skipped"),
+        "{stdout}"
+    );
+}
+
+/// SIGTERM sent to cargo-q follows the Ctrl-C path. The handler stops
+/// the cargo process group and cargo-q exits 130.
 #[cfg(unix)]
 #[test]
 fn sigterm_kills_the_child_and_exits_interrupted() {
